@@ -76,6 +76,11 @@ STOPS: dict[str, tuple[Stop, ...]] = {
         Stop("shop", "杂货店", "一家可爱的杂货店，里面摆着发饰、小镜子和香薰蜡烛。", "zakka shop, accessories, hair clips, shelves, indoors, cute"),
         Stop("purikura", "大头贴", "游戏中心的大头贴机里，亮亮的灯光，屏幕上可以画画。", "purikura booth, interior, bright lights, game center"),
     ),
+    # 家（制作人的家）：单站。
+    "producer_home": (
+        Stop("home", "制作人的家", "制作人的家里：玄关、客厅、沙发，厨房那边的冰箱上贴着一张张便签。", "cozy apartment living room, sofa, fridge, warm light, indoors"),
+    ),
+
     # 偶遇（GLOSSARY.md「偶遇」）：她平时会在的地方，各一站
     "office": (Stop("office", "283 事务所", "283 事务所的大房间，沙发、白板和堆着资料的桌子，はづき在一旁忙着。", "office, sofa, whiteboard, desks, documents, indoors, daytime"),),
     "lesson": (Stop("lesson", "练习室", "练习室，一整面墙的镜子，地板擦得发亮，角落放着音响和水瓶。", "dance studio, mirror wall, wooden floor, speakers, indoors"),),

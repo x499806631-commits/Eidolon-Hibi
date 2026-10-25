@@ -107,3 +107,14 @@ export function actionText(action: string, said = ""): string {
   const what = action.trim();
   return said.trim() ? `（动作：${what}）${said.trim()}` : `（动作：${what}）`;
 }
+
+/** 她的一句话用她的声音说出来（约会、偶遇里逐句播放）：音频本身，没了就抛错。 */
+export async function sayText(characterId: string, text: string): Promise<Blob> {
+  const response = await api("/api/voice/say", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ character_id: characterId, text }),
+  });
+  if (!response.ok) throw new Error(`say ${response.status}`);
+  return response.blob();
+}

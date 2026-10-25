@@ -28,7 +28,7 @@ Room = Literal["apartment", "mansion"]
 """Which room it is: a one-room apartment, or a big house."""
 ROOMS: tuple[Room, ...] = get_args(Room)
 
-THINGS = ("mailbox", "diary", "shelf", "phone", "calendar", "drawer", "frame", "window")
+THINGS = ("mailbox", "diary", "shelf", "phone", "calendar", "drawer", "frame", "window", "fridge")
 """What the user can set out in a room (the browser's `HomeThing`)."""
 
 ALBUM_SIZE = 200

@@ -5,7 +5,7 @@
 
 import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
 
-import type { HomeThing, Sky, TimeOfDay } from "@/lib/home";
+import type { FridgeNote, HomeThing, Sky, TimeOfDay } from "@/lib/home";
 import { cn } from "@/lib/utils";
 
 import {
@@ -457,7 +457,7 @@ export function ShelfBoard({
 }
 
 /** 日记本：粉色封面、金色的锁，钥匙挂在旁边。 */
-export function DiaryArt({ palette }: { palette: RoomPalette }) {
+export function DiaryArt({ palette, locked = false }: { palette: RoomPalette; locked?: boolean }) {
   return (
     <g>
       <rect x={4} y={34} width={104} height={14} rx={3} fill={palette.paper} />
@@ -472,6 +472,13 @@ export function DiaryArt({ palette }: { palette: RoomPalette }) {
       />
       <rect x={100} y={12} width={16} height={18} rx={3} fill={KEY_GOLD} />
       <circle cx={108} cy={20} r={3} fill={palette.ink} opacity={0.6} />
+      {locked && (
+        <g transform="translate(78 44)">
+          <path d="M4 0 a8 8 0 0 1 16 0" fill="none" stroke={KEY_GOLD} strokeWidth={3} />
+          <rect width={24} height={18} rx={4} fill={KEY_GOLD} />
+          <circle cx={12} cy={9} r={3} fill={palette.ink} opacity={0.55} />
+        </g>
+      )}
       {/* 钥匙 */}
       <g transform="translate(122 34) rotate(20)">
         <circle cx={0} cy={0} r={6} fill="none" stroke={KEY_GOLD} strokeWidth={3} />
@@ -530,6 +537,83 @@ export function GiftBoxArt({ palette }: { palette: RoomPalette }) {
       <path d="M60 26 q-34 -34 -40 -6 q4 12 40 6 Z" fill={RIBBON} />
       <path d="M60 26 q34 -34 40 -6 q-4 12 -40 6 Z" fill={RIBBON} />
       <circle cx={60} cy={24} r={7} fill={RIBBON} />
+    </g>
+  );
+}
+
+/** 冰箱：她们来家里玩过之后，会在上面留下便签，最新的五张贴在门上。 */
+export function FridgeArt({
+  palette,
+  notes,
+  still,
+}: {
+  palette: RoomPalette;
+  notes: FridgeNote[];
+  still: boolean;
+}) {
+  const sticky = ["var(--sticky-1)", "var(--sticky-2)", "var(--sticky-3)", "var(--sticky-4)", "var(--sticky-5)"];
+  const spots: [number, number, number][] = [
+    [26, 156, -4], [96, 150, 3], [30, 236, 3], [98, 232, -3], [62, 312, -2],
+  ];
+  return (
+    <g>
+      <ellipse cx={96} cy={426} rx={94} ry={12} fill={palette.ink} opacity={0.12} />
+      <rect width={192} height={424} rx={16} fill={palette.paper} />
+      <rect width={192} height={424} rx={16} fill={palette.trim} opacity={0.22} />
+      <rect x={12} y={10} width={168} height={104} rx={10} fill={palette.paper} opacity={0.6} />
+      <path d="M12 122 h168" stroke={palette.woodDark} strokeWidth={4} opacity={0.45} />
+      <rect x={166} y={36} width={9} height={58} rx={4} fill={palette.metal} />
+      <rect x={166} y={150} width={9} height={120} rx={4} fill={palette.metal} />
+      <circle cx={92} cy={12} r={5} fill={palette.metal} opacity={0.7} />
+      {/* 顶上常摆一只收纳盒 */}
+      <g transform="translate(22 -34)">
+        <rect width={148} height={34} rx={6} fill={palette.woodLight} />
+        <rect width={148} height={12} rx={6} fill={palette.wood} opacity={0.45} />
+        <rect x={64} y={16} width={20} height={6} rx={3} fill={palette.metal} />
+      </g>
+      {notes.slice(0, spots.length).map((note, i) => {
+        const [x, y, tilt] = spots[i];
+        return (
+          <g key={note.id} transform={`translate(${x} ${y}) rotate(${tilt})`}>
+            <rect width={52} height={52} rx={3} fill={sticky[i % sticky.length]} stroke={palette.ink} strokeOpacity={0.18} strokeWidth={2} />
+            <text x={26} y={34} textAnchor="middle" fontSize={24} fill={palette.ink} opacity={0.75}>
+              {note.name.slice(0, 1)}
+            </text>
+          </g>
+        );
+      })}
+      {notes.length > 0 && <NoticeDot cx={178} cy={30} still={still} />}
+    </g>
+  );
+}
+
+/** 展览柜：玻璃门后面两层，摆着她们送的纪念品。 */
+export function CabinetArt({
+  palette,
+  w,
+  h,
+  shelves,
+}: {
+  palette: RoomPalette;
+  w: number;
+  h: number;
+  shelves: [ShelfItem[], ShelfItem[]];
+}) {
+  return (
+    <g>
+      <rect width={w} height={h} rx={14} fill={palette.wood} />
+      <rect x={10} y={10} width={w - 20} height={h - 20} rx={8} fill={palette.wallShade} />
+      <g transform={`translate(24 ${h * 0.44})`}>
+        <ShelfBoard palette={palette} w={w - 48} items={shelves[0]} glass books={0} />
+      </g>
+      <g transform={`translate(24 ${h - 40})`}>
+        <ShelfBoard palette={palette} w={w - 48} items={shelves[1]} glass books={0} />
+      </g>
+      <rect x={10} y={10} width={w - 20} height={h - 20} rx={8} fill={palette.glass} opacity={0.16} />
+      <line x1={w / 2} y1={10} x2={w / 2} y2={h - 10} stroke={palette.wood} strokeWidth={4} opacity={0.7} />
+      <circle cx={w / 2 - 15} cy={h / 2} r={4} fill={palette.metal} />
+      <circle cx={w / 2 + 15} cy={h / 2} r={4} fill={palette.metal} />
+      <rect y={h - 4} width={w} height={10} rx={3} fill={palette.woodDark} opacity={0.35} />
     </g>
   );
 }

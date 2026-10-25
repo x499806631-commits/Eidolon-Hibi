@@ -370,9 +370,6 @@ function Backdrop({ character }: { character: Character }) {
  * - 电脑：铺满头部以下的整层，取景到腰，原地淡入。
  * 底部 50% 压一层到 call.deep 的渐变，台词卡和底栏落在衣服上也看得清。结束后立绘降到 40%。
  */
-/** 通话里摸她：只有立绘上的反应。 */
-function reactOnly(): void {}
-
 function StandStage(props: Props) {
   const { call, isCollapsed, isFullScreen, isReducedMotion, standOutfits, standDirection } = props;
   return (
@@ -394,8 +391,8 @@ function StandStage(props: Props) {
           entrance={isFullScreen && !isReducedMotion ? "rise" : "fade"}
           direction={standDirection}
           isReducedMotion={isReducedMotion}
-          // 隔着电话碰不到她：摸了只有立绘上的反应，不进对话（FORK.md「立绘触摸」）
-          onTouch={call.phase === "ended" ? undefined : reactOnly}
+          // 通话中碰不到她：点了没有任何反应，也不进对话（FORK.md「立绘触摸」）
+          onTouch={undefined}
         />
       </div>
       <div

@@ -1,9 +1,13 @@
 "use client";
 
+import { useState } from "react";
+
 import { Button } from "@/components/ui/button";
 import { copy } from "@/i18n";
 import type { HeldTicket, TicketKind } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
+
+import { HazukiPanel } from "./HazukiPanel";
 import {
   DateTicketIcon,
   DiaryKeyIcon,
@@ -22,6 +26,7 @@ export const TICKET_ICONS: Record<TicketKind, typeof DateTicketIcon> = {
   photo: PhotoTicketIcon,
   date: DateTicketIcon,
   favor: FavorTicketIcon,
+  hazuki: FavorTicketIcon,
 };
 
 /** 一种券的方块：和礼物插画同样的 `bg-muted` 圆角正方形，中间是这种券的图标。 */
@@ -70,7 +75,9 @@ export function Tickets({
               </p>
               <p className="text-subtitle text-muted-foreground">{t.kinds[kind].note}</p>
             </div>
-            {kind === "diary_key" ? (
+            {kind === "hazuki" ? (
+              <HazukiOpen />
+            ) : kind === "diary_key" ? (
               <Button variant="outline" onClick={onDiary}>
                 {t.toDiary}
               </Button>
@@ -83,5 +90,18 @@ export function Tickets({
         ))}
       </ul>
     </section>
+  );
+}
+
+/** 叶月券那一行的「打开」：点开她的三合一面板（代做、叫起床、托人和好）。 */
+function HazukiOpen() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        {t.openPanel}
+      </Button>
+      <HazukiPanel open={open} onOpenChange={setOpen} />
+    </>
   );
 }

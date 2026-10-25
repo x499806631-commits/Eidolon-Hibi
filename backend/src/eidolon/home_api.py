@@ -27,6 +27,7 @@ class HomeChange(BaseModel):
 
 
 def add_home_routes(app: FastAPI, backend: Backend) -> None:
+    characters = backend.characters
     home = backend.home
 
     async def shown(user_id: str) -> dict:
@@ -70,9 +71,46 @@ def add_home_routes(app: FastAPI, backend: Backend) -> None:
             raise HTTPException(404, "这间屋子还没画")
         return Response(image, media_type="image/webp", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
+    @app.get("/api/home/fridge")
+    async def fridge(user_id: UserId) -> dict:
+        """What they left on the producer's fridge (GLOSSARY.md「冰箱」): the last five notes,
+        newest first, each with the message written on it.
+
+        Nothing is kept yet: the feature it belongs to — inviting one of them to the
+        producer's home, and the note she leaves behind on the way out — is not built. When
+        it is, only this body changes; the browser already reads `notes` as
+        `FridgeNote[]` (`id`, `character_id`, `name`, `at`, `note`, `message`).
+        """
+        rows = await backend.database.read(_fridge, user_id)
+        return {
+            "notes": [
+                {
+                    "id": f"{character_id}-{day}",
+                    "character_id": character_id,
+                    "name": character.name if (character := characters.get(character_id)) else character_id,
+                    "at": day,
+                    "note": note,
+                    "message": message,
+                }
+                for character_id, day, note, message in rows
+            ]
+        }
+
     @app.get("/api/album")
     async def album(user_id: UserId) -> list[dict]:
         return [
             {"id": p.id, "character_id": p.character_id, "sent_at": p.sent_at}
             for p in await home.album(user_id)
         ]
+
+
+def _fridge(db, user_id: str) -> list[tuple[str, str, str, str]]:
+    """冰箱上最近五张便签：谁、哪天、上面写了什么、点开是什么。"""
+    return [
+        (row[0], row[1], row[2], row[3])
+        for row in db.execute(
+            "SELECT character_id, day, note, message FROM fridge_notes"
+            " WHERE user_id = ? ORDER BY created_at DESC LIMIT 5",
+            (user_id,),
+        ).fetchall()
+    ]

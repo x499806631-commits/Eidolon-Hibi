@@ -104,3 +104,13 @@ async def test_each_room_keeps_where_the_user_set_its_things(make_client: Client
     assert set_out["layout"] == {"diary": [0.7, 0.6], "phone": [1.0, 0.0]}
     assert moved["layout"] == {}
     assert back["layout"] == set_out["layout"]
+
+
+async def test_the_fridge_lists_the_notes_they_left_newest_five(make_client: ClientFactory):
+    """请她们来家里还没做：接口先按约定的形状留好，现在没有便签。"""
+    client = make_client(FakeLLM())
+
+    res = await client.get("/api/home/fridge")
+
+    assert res.status_code == 200
+    assert res.json() == {"notes": []}

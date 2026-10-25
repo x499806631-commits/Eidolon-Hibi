@@ -16,7 +16,7 @@ from eidolon.schedules import Slot
 Place = Literal[
     "office", "lesson", "school", "studio", "venue", "home", "town", "away",
     "aquarium", "amusement", "cinema", "cafe", "shopping", "park", "tower", "sea", "zoo",
-    "asakusa",
+    "asakusa", "producer_home",
 ]
 """Where on the map: an everyday place, the edge of the map for a day away from Tokyo, or a
 place to go out to (`DATE_SPOTS`)."""
@@ -34,6 +34,7 @@ class DateSpot:
 
 
 DATE_SPOTS: tuple[DateSpot, ...] = (
+    DateSpot("producer_home", ("制作人的家",)),
     DateSpot("aquarium", ("水族",)),
     DateSpot("amusement", ("游乐园", "遊園地", "乐园", "过山车", "摩天轮")),
     DateSpot("zoo", ("动物园", "動物園")),

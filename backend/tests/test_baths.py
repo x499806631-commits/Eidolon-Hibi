@@ -1,7 +1,7 @@
 """Her bath (GLOSSARY.md「洗澡」): a night she goes to bed, her bath before it is drawn with her
 schedule, in the tub unless her heart says she showers. A message in it she reads as she comes
 out, after which she is out; the line under her name says she is in the bath. A call in it:
-an adult who soaks answers first from the tub, the browser told so for the sound of the
+one who soaks answers first from the tub, the browser told so for the sound of the
 bathroom; any other does not answer, which is kept in the conversation, and she comes back to
 the producer once the bath is over. Her habits are told her in every turn. The producer's time zone is UTC (`Etc/GMT`)."""
 
@@ -36,9 +36,8 @@ from tests.test_retrieval_services import MANO
 from tests.test_schedules import PLAN, REPLY, answered, schedule, talked
 from tests.test_text_turn import send_turn, start_conversation
 
-ADULT = 'age = 19\nbath_habit = "泡澡时会放入浴剂。"\n'
-SHOWERS = 'age = 19\nbath = "淋浴"\n'
-MINOR = "age = 17\n"
+SOAKS = 'bath_habit = "泡澡时会放入浴剂。"\n'
+SHOWERS = 'bath = "淋浴"\n'
 TODAY = datetime.now(UTC).date()
 
 
@@ -98,9 +97,9 @@ def test_in_the_bath_she_reads_a_message_as_she_comes_out_and_talks_from_the_tub
 def test_how_she_bathes_is_written_in_her_heart(characters: CharacterConfig):
     characters.write("hearts/mano.toml", SHOWERS)
     showers = load_hearts(hearts_path(characters.path), [MANO])["mano"]
-    characters.write("hearts/mano.toml", ADULT)
+    characters.write("hearts/mano.toml", SOAKS)
     soaks = load_hearts(hearts_path(characters.path), [MANO])["mano"]
-    characters.write("hearts/mano.toml", 'age = 19\nbath = "桑拿"\n')
+    characters.write("hearts/mano.toml", 'bath = "桑拿"\n')
 
     assert showers.bath == "shower" and soaks.bath == "tub"
     assert soaks.bath_habit == "泡澡时会放入浴剂。"
@@ -163,10 +162,10 @@ async def test_a_message_in_her_bath_she_reads_coming_out_and_after_it_she_is_ou
     assert await now(client) == {"free": True}
 
 
-async def test_the_line_under_an_adults_name_says_she_is_in_the_bath(
+async def test_the_line_under_her_name_says_she_is_in_the_bath(
     make_client: ClientFactory, settings: Settings, characters: CharacterConfig
 ):
-    characters.write("hearts/mano.toml", ADULT)
+    characters.write("hearts/mano.toml", SOAKS)
     client, llm, conversation = await in_the_bath(make_client, settings, REPLY)
 
     status = await now(client)
@@ -188,7 +187,7 @@ async def offer(client: httpx.AsyncClient, conversation: str) -> httpx.Response:
     })
 
 
-@pytest.mark.parametrize("heart", [None, MINOR, SHOWERS], ids=["no heart", "a minor", "showers"])
+@pytest.mark.parametrize("heart", [None, SHOWERS], ids=["no heart", "showers"])
 async def test_in_the_bath_she_does_not_answer_and_it_is_kept(
     make_client: ClientFactory, settings: Settings, characters: CharacterConfig,
     heart: str | None,
@@ -207,10 +206,10 @@ async def test_in_the_bath_she_does_not_answer_and_it_is_kept(
     assert "（制作人打来电话，你那会儿在洗澡，没接到。）" in llm.prompts[-1][-1].content
 
 
-async def test_an_adult_who_soaks_answers_first_from_the_tub(
+async def test_one_who_soaks_answers_first_from_the_tub(
     mano_call: CallUnderTest, settings: Settings, characters: CharacterConfig
 ):
-    characters.write("hearts/mano.toml", ADULT)
+    characters.write("hearts/mano.toml", SOAKS)
     # The call's clock is Shanghai's 20:30, 2026-09-25.
     await keep_bath(settings, Bath(time(20, 15), 40), date(2026, 9, 25))
     llm = FakeLLM(["<ja>もしもし、今お風呂なの</ja><zh>喂，我在泡澡呢</zh>"])

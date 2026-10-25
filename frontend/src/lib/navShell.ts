@@ -65,20 +65,18 @@ export function departure(href: string, callee: string | null): Departure {
 }
 
 /** The items of the rail and the dock, top to bottom (left to right on the dock). */
-export const NAV_ITEMS = ["home", "conversations", "gifts", "calendar", "letters", "diary", "keepsakes", "settings"] as const;
+export const NAV_ITEMS = ["conversations", "gifts", "calendar", "map", "home", "settings"] as const;
 export type NavItem = (typeof NAV_ITEMS)[number];
 
-/** Each item's first level; her conversation page, a settings category and the map (below the
- * home) are its second.
- * The gifts page and the calendar page have no second level. */
+/** Each item's first level; her conversation page and a settings category are its second.
+ * The other pages have no second level: the letters, the diary and the keepsakes are reached
+ * from the home's things, not from the rail. */
 export const FIRST_LEVEL: Record<NavItem, string> = {
-  home: "/home",
   conversations: "/conversations",
   gifts: "/gifts",
   calendar: "/calendar",
-  letters: "/letters",
-  diary: "/diary",
-  keepsakes: "/keepsakes",
+  map: "/home/map",
+  home: "/home",
   settings: "/settings",
 };
 
@@ -86,12 +84,12 @@ export const FIRST_LEVEL: Record<NavItem, string> = {
 export function currentNavItem(href: string): NavItem | null {
   const { path } = pathOf(href);
   if (!isInShell(href)) return null;
-  if (path === "/home" || path === "/home/map") return "home";
+  if (path === "/home/map") return "map";
+  if (path === "/home" || path.startsWith("/home/")) return "home";
   if (path === "/gifts") return "gifts";
   if (path === "/calendar") return "calendar";
-  if (path === "/letters") return "letters";
-  if (path === "/diary") return "diary";
-  if (path === "/keepsakes") return "keepsakes";
+  // 信箱、日记、纪念品从家里点进去，导航里没有它们那一项。
+  if (path === "/letters" || path === "/diary" || path === "/keepsakes") return null;
   return path === "/settings" || path.startsWith("/settings/") ? "settings" : "conversations";
 }
 

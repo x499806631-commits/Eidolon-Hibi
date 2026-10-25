@@ -35,6 +35,33 @@ def add_letter_routes(app: FastAPI, backend: Backend) -> None:
     async def list_letters(user_id: UserId, character: str | None = None) -> list[dict]:
         return [await shown(user_id, letter) for letter in await store.letters(user_id, character, clock())]
 
+    @app.get("/api/notifications")
+    async def notifications(user_id: UserId) -> list[dict]:
+        """没看过的来信与日记，按时间最新在前（GLOSSARY.md「通知」）。"""
+        now = clock()
+        items: list[dict] = []
+        for letter in await store.letters(user_id, None, now):
+            seen = await shown(user_id, letter)
+            if seen.get("read_at"):
+                continue
+            items.append({
+                "kind": "letter",
+                "id": seen["id"],
+                "character_id": seen["character_id"],
+                "at": seen.get("created_at") or now.isoformat(),
+            })
+        for entry in await backend.diary.all_of(user_id):
+            if entry.read_at is not None:
+                continue
+            items.append({
+                "kind": "diary",
+                "id": entry.id,
+                "character_id": entry.character_id,
+                "at": entry.created_at,
+            })
+        items.sort(key=lambda item: item["at"], reverse=True)
+        return items
+
     @app.get("/api/letters/unread")
     async def unread_letters(user_id: UserId) -> dict:
         return {"unread": await store.unread_letters(user_id, clock())}

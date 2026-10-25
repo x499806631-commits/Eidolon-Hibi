@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from eidolon.assembly import Backend
+from eidolon.engine import HAZUKI
 from eidolon.favors import ADDRESS_MAX, MAX_GUESTS, WHAT_MAX, CannotAsk
 from eidolon.sessions import UserId
 
@@ -54,6 +55,13 @@ class Party(WithGifts):
     day: date
 
 
+def _hazuki_unlocked(db, user_id: str) -> bool:
+    """Whether her ticket is already earned (GLOSSARY.md「叶月券」)."""
+    return db.execute(
+        "SELECT 1 FROM hazuki_unlocked WHERE user_id = ?", (user_id,)
+    ).fetchone() is not None
+
+
 def add_favor_routes(app: FastAPI, backend: Backend) -> None:
     gifts, favors = backend.gifts, backend.favors
 
@@ -61,13 +69,24 @@ def add_favor_routes(app: FastAPI, backend: Backend) -> None:
     async def cannot_ask(_: Request, e: CannotAsk) -> JSONResponse:
         return JSONResponse({"detail": str(e)}, status_code=409)
 
-    async def asking(user_id: str, ask: Callable[[], Awaitable[str | tuple[str, bool]]]) -> dict:
+    async def unlocked_hazuki(user_id: str, character_id: str) -> bool:
+        """Whether she is the office clerk whose ticket is already earned: then the favors she
+        does for him need no ticket and no gifts (GLOSSARY.md「叶月券」)."""
+        if character_id != HAZUKI:
+            return False
+        return await backend.database.read(_hazuki_unlocked, user_id)
+
+    async def asking(
+        user_id: str, ask: Callable[[], Awaitable[str | tuple[str, bool]]], free: bool = False
+    ) -> dict:
         """Use a favor ticket on `ask`; given back only should she not get to answer."""
-        await gifts.take_ticket(user_id, "favor")
+        if not free:
+            await gifts.take_ticket(user_id, "favor")
         try:
             asked = await ask()
         except BaseException:
-            await gifts.put_back_ticket(user_id, "favor")
+            if not free:
+                await gifts.put_back_ticket(user_id, "favor")
             raise
         conversation_id, accepted = asked if isinstance(asked, tuple) else (asked, True)
         return {
@@ -87,9 +106,10 @@ def add_favor_routes(app: FastAPI, backend: Backend) -> None:
 
     @app.post("/api/favors/wake")
     async def wake(user_id: UserId, body: Wake) -> dict:
+        free = await unlocked_hazuki(user_id, body.character_id)
         return await asking(user_id, lambda: favors.ask_wake(
-            user_id, body.character_id, body.at, body.days, body.gift_ids
-        ))
+            user_id, body.character_id, body.at, body.days, body.gift_ids, free
+        ), free)
 
     @app.post("/api/favors/bond")
     async def bond(user_id: UserId, body: Bond) -> dict:
@@ -99,9 +119,10 @@ def add_favor_routes(app: FastAPI, backend: Backend) -> None:
 
     @app.post("/api/favors/make_up")
     async def make_up(user_id: UserId, body: MakeUp) -> dict:
+        free = await unlocked_hazuki(user_id, body.mediator_id)
         return await asking(user_id, lambda: favors.ask_make_up(
-            user_id, body.mediator_id, body.target_id, body.gift_ids
-        ))
+            user_id, body.mediator_id, body.target_id, body.gift_ids, free
+        ), free)
 
     @app.post("/api/favors/party")
     async def party(user_id: UserId, body: Party) -> dict:

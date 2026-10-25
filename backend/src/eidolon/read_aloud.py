@@ -97,6 +97,63 @@ class ReadAloud:
         """Whether there is speech synthesis to read with now."""
         return self._config.read_aloud_voice() is not None
 
+    async def speak(self, user_id: str, character_id: str, text: str) -> Reading:
+        """`text` said in the character's voice, for the browser to play at once: what a date or
+        an encounter says a segment at a time, the same engine and voice reading aloud uses,
+        kept by what was said so that saying the same again costs nothing. Raises CannotRead,
+        ReadingTooOften, and whatever the engine raises."""
+        character = self._characters.get(character_id)
+        said = text.strip()
+        if character is None or not said:
+            raise NothingToRead()
+        voice = self._config.read_aloud_voice()
+        if voice is None:
+            raise CannotRead()
+        engine = voice.engine
+        if engine == "gpt_sovits" and not self._speech.has_local_voice(character_id):
+            if voice.api_key is None:
+                raise CannotRead()
+            engine = "fish"
+        said_with = (
+            f"gpt_sovits|{voice.gpt_sovits_url}" if engine == "gpt_sovits"
+            else f"fish|{voice.model}|{character.voice_id}"
+        )
+        digest = hashlib.sha256(f"{character_id}\n{said_with}\n{said}".encode()).hexdigest()
+        if (kept := await self._db.read(_kept, user_id, digest)) is not None:
+            return kept
+        if await self._db.read(_made_since, user_id, self._clock() - timedelta(hours=1)) >= PER_HOUR:
+            raise ReadingTooOften()
+        recording = self._activity.begin(
+            "read_aloud", user_id, character_id, own_llm=False, exempt=False
+        )
+        try:
+            with recording.current():
+                if engine == "gpt_sovits":
+                    audio = await timed(
+                        self._activity, Origin("tts", host(voice.gpt_sovits_url), "gpt-sovits"),
+                        self._speech.gpt_sovits_read(voice.gpt_sovits_url, character_id, said),
+                    )
+                    media_type = "audio/wav"
+                else:
+                    assert voice.api_key is not None
+                    audio = await timed(
+                        self._activity, Origin("tts", host(FISH_TTS_HTTP_URL), voice.model),
+                        self._speech.fish_read(
+                            voice.api_key, voice.model, character.voice_id, said
+                        ),
+                    )
+                    media_type = "audio/mpeg"
+        except BaseException:
+            await recording.finish("failed")
+            raise
+        await recording.finish("success")
+        if not audio:
+            raise NothingToRead()
+        await self._db.write(
+            _keep, user_id, digest, audio, media_type, self._clock().astimezone(UTC).isoformat()
+        )
+        return Reading(audio, media_type)
+
     async def read(self, user_id: str, key: str) -> Reading:
         """Her message `key` (`m<id>` for a reply, `r<id>` for a reach-out) read aloud.
         Raises NothingToRead, CannotRead, ReadingTooOften, and whatever the engine raises."""

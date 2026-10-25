@@ -4,7 +4,15 @@
 import { copy } from "@/i18n";
 
 /** 一项任务：做完没有、做到哪了（不超过目标）、目标、做完给几次抽奖。 */
-export type DailyTask = { id: string; done: boolean; progress: number; goal: number; draws: number };
+export type DailyTask = {
+  id: string;
+  done: boolean;
+  progress: number;
+  goal: number;
+  draws: number;
+  /** 一张随机券（纯聊天 +6 那条任务）：那时候 `draws` 是 0。 */
+  tickets?: number;
+};
 
 /** 读礼物状态接口给的今天的每日任务，和换新的时刻（ISO，下一个北京时间 0 点）。 */
 export type DailyTasks = { tasks: DailyTask[]; renews_at: string };
@@ -43,7 +51,7 @@ export function dailyTasksView(daily: DailyTasks, next: string, hasGifts: boolea
       name: t.names[task.id] ?? task.id,
       isDone: task.done,
       progress: !task.done && task.goal > 1 ? t.of(task.progress, task.goal) : null,
-      reward: t.reward(task.draws),
+      reward: task.tickets ? t.rewardTicket : t.reward(task.draws),
       action: task.done ? null : actionOf(task.id, hasGifts),
     })),
   };

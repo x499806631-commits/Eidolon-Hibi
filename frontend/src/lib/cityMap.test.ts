@@ -5,10 +5,11 @@ import { byPlace, DATE_SPOTS, fanned, PLACE_AT, type IdolOnMap } from "@/lib/cit
 import { currentNavItem, isInShell, navDestination } from "@/lib/navShell";
 
 describe("地图（GLOSSARY.md「地图」）", () => {
-  it("在家的下一级：导航里「家」亮着，再点「家」回到屋里", () => {
+  it("是导航里自己的一项：导航里「地图」亮着，从别处点它去地图，再点回到地图", () => {
     expect(isInShell("/home/map")).toBe(true);
-    expect(currentNavItem("/home/map")).toBe("home");
-    expect(navDestination("home", "/home/map")).toBe("/home");
+    expect(currentNavItem("/home/map")).toBe("map");
+    expect(navDestination("map", "/home")).toBe("/home/map");
+    expect(navDestination("map", "/home/map")).toBeNull();
   });
 
   it("每一处都在画里、有名字；能约的每一处都有先填好的一起做什么，不超过 30 个字", () => {

@@ -6,7 +6,16 @@
 
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 
-import { spotOf, type HomeThing, type Layout, type Room, type Sky, type Spot, type TimeOfDay } from "@/lib/home";
+import {
+  spotOf,
+  type FridgeNote,
+  type HomeThing,
+  type Layout,
+  type Room,
+  type Sky,
+  type Spot,
+  type TimeOfDay,
+} from "@/lib/home";
 
 import { LAMP_GLOW, LIGHT, PALETTES, STAR, type RoomPalette } from "./homeArt";
 import {
@@ -21,6 +30,8 @@ import {
   ShelfBoard,
   Thing,
   WindowArt,
+  CabinetArt,
+  FridgeArt,
   type ShelfItem,
 } from "./RoomThings";
 
@@ -36,6 +47,8 @@ export type SceneProps = {
   isCurtainClosed: boolean;
   framedPhotoUrl: string | null;
   shelf: ShelfItem[];
+  /** 冰箱上的便签，最新的五张（GLOSSARY.md「冰箱」）。 */
+  fridgeNotes: FridgeNote[];
   /** 哪些东西上有新的：没读的信、没读的日记、新的纪念品、没看过的搭话。 */
   notices: Partial<Record<HomeThing, boolean>>;
   /** 用户关掉了那项玩法的东西：照样画，不能点。 */
@@ -110,7 +123,7 @@ export function RoomScene(props: SceneProps) {
 
 /** 夜里亮着的灯：在光那层上面再提亮一圈。 */
 function LampLights({ room }: { room: Room }) {
-  const spots = room === "apartment" ? [[1490, 430, 260], [1000, 120, 320]] : [[880, 170, 380], [442, 560, 220], [910, 560, 220]];
+  const spots = room === "apartment" ? [[1512, 470, 220], [1260, 330, 240], [860, 90, 300]] : [[880, 170, 380], [442, 560, 220], [910, 560, 220]];
   return (
     <g pointerEvents="none" style={{ mixBlendMode: "screen" }}>
       {spots.map(([cx, cy, r], i) => (
@@ -139,103 +152,121 @@ function Floor({ palette, top, plank }: { palette: RoomPalette; top: number; pla
   );
 }
 
-/** 一室公寓：左边门和信箱，窗下一张床，墙上挂历、相框、两块搁板，右边书桌带抽屉柜，地毯上一张矮桌放着手机。 */
+/** 一室公寓：左边一面侧墙拉出纵深，地板按透视收进去；正面墙上从左到右是入户（门、红信箱）、冰箱（顶上一只收纳盒）、
+ * 窗（窗外是天与天气）、窗下的沙发床、挂历、落地的展览柜（柜顶一盆绿植）、书桌（上锁的日记、台灯、相框）。
+ * 地毯上一张矮桌，手机放在桌上。礼物不再摆在屋里。 */
 function Apartment(p: RoomProps) {
   const { palette } = p;
   const floorTop = 620;
-  const [top, bottom] = splitShelf(p.shelf, 3);
+  const top = p.shelf.slice(0, 2);
+  const bottom = p.shelf.slice(2, 4);
   return (
     <g>
+      {/* 正面墙：整面拉通，左边留出门旁挂信箱的地方 */}
       <rect width={SCENE_WIDTH} height={floorTop} fill={palette.wall} />
-      {/* 墙纸上的竖条 */}
       {Array.from({ length: 20 }, (_, i) => (
-        <rect key={i} x={i * 80 + 30} y={0} width={20} height={floorTop} fill={palette.wallShade} opacity={0.35} />
+        <rect key={i} x={i * 80 + 30} y={0} width={20} height={floorTop} fill={palette.wallShade} opacity={0.3} />
       ))}
+      {/* 天花板压边 */}
       <rect y={0} width={SCENE_WIDTH} height={18} fill={palette.trim} />
+
+      {/* 地板 */}
       <Floor palette={palette} top={floorTop} plank={56} />
       <rect y={floorTop - 18} width={SCENE_WIDTH} height={18} fill={palette.trim} />
 
-      {/* 吸顶灯 */}
-      <line x1={1000} y1={18} x2={1000} y2={60} stroke={palette.ink} strokeWidth={3} />
-      <path d="M950 60 h100 l-14 34 h-72 Z" fill={palette.paper} />
-
       {/* 门 */}
-      <rect x={60} y={190} width={200} height={432} rx={4} fill={palette.trim} />
-      <rect x={76} y={206} width={168} height={416} rx={3} fill={palette.woodLight} />
-      <rect x={96} y={236} width={128} height={150} rx={6} fill={palette.wood} opacity={0.35} />
-      <rect x={96} y={420} width={128} height={170} rx={6} fill={palette.wood} opacity={0.35} />
-      <circle cx={222} cy={420} r={9} fill={palette.metal} />
-      {/* 门口的鞋 */}
-      <ellipse cx={130} cy={640} rx={26} ry={9} fill={palette.accent} />
-      <ellipse cx={168} cy={646} rx={26} ry={9} fill={palette.accent} />
+      <rect x={250} y={170} width={186} height={450} rx={4} fill={palette.trim} />
+      <rect x={264} y={184} width={158} height={436} rx={3} fill={palette.woodLight} />
+      <rect x={282} y={212} width={122} height={146} rx={6} fill={palette.wood} opacity={0.35} />
+      <rect x={282} y={392} width={122} height={196} rx={6} fill={palette.wood} opacity={0.35} />
+      <circle cx={402} cy={390} r={9} fill={palette.metal} />
+      <ellipse cx={286} cy={644} rx={24} ry={8} fill={palette.accent} />
+      <ellipse cx={322} cy={650} rx={24} ry={8} fill={palette.accent} />
 
-      <Thing thing="mailbox" label={p.labels.mailbox} isOff={p.off.mailbox} x={290} y={300} onActivate={p.onThing} onHover={p.onHover}>
+      {/* 门口的红色信箱 */}
+      <Thing thing="mailbox" label={p.labels.mailbox} isOff={p.off.mailbox} x={96} y={300} onActivate={p.onThing} onHover={p.onHover}>
         <MailboxArt palette={palette} hasLetters={Boolean(p.notices.mailbox)} still={p.still} brass={false} />
       </Thing>
 
-      <Thing thing="window" label={p.labels.window} x={460} y={110} onActivate={p.onThing} onHover={p.onHover}>
-        <WindowArt w={340} h={300} time={p.time} sky={p.sky} isClosed={p.isCurtainClosed} arched={false} palette={palette} still={p.still} />
+      {/* 冰箱：落地放，顶上一只收纳盒 */}
+      <Thing thing="fridge" label={p.labels.fridge} x={428} y={196} onActivate={p.onThing} onHover={p.onHover}>
+        <FridgeArt palette={palette} notes={p.fridgeNotes} still={p.still} />
       </Thing>
 
-      {/* 窗下的床 */}
-      <rect x={420} y={470} width={36} height={250} rx={8} fill={palette.woodDark} />
-      <rect x={430} y={560} width={430} height={130} rx={18} fill={palette.paper} />
-      <rect x={470} y={548} width={400} height={150} rx={20} fill={palette.fabric} />
-      <path d="M470 600 h400" stroke={palette.fabricShade} strokeWidth={6} />
-      <rect x={452} y={520} width={110} height={56} rx={22} fill={palette.paper} />
-      <rect x={440} y={690} width={440} height={30} rx={6} fill={palette.wood} />
+      {/* 窗 */}
+      <Thing thing="window" label={p.labels.window} x={676} y={100} onActivate={p.onThing} onHover={p.onHover}>
+        <WindowArt w={296} h={264} time={p.time} sky={p.sky} isClosed={p.isCurtainClosed} arched={false} palette={palette} still={p.still} />
+      </Thing>
 
-      <Thing thing="calendar" label={p.labels.calendar} isOff={p.off.calendar} x={880} y={150} onActivate={p.onThing} onHover={p.onHover}>
+      {/* 窗下的沙发床：靠背、扶手、坐垫、毯子 */}
+      <rect x={636} y={498} width={396} height={114} rx={16} fill={palette.fabricShade} />
+      <rect x={636} y={498} width={30} height={192} rx={14} fill={palette.fabricShade} />
+      <rect x={1002} y={498} width={30} height={192} rx={14} fill={palette.fabricShade} />
+      <rect x={650} y={590} width={368} height={102} rx={18} fill={palette.fabric} />
+      <rect x={656} y={548} width={116} height={54} rx={16} fill={palette.paper} />
+      <path d="M786 596 h222" stroke={palette.fabricShade} strokeWidth={5} />
+      <rect x={640} y={688} width={388} height={22} rx={8} fill={palette.wood} />
+      <rect x={664} y={698} width={16} height={16} rx={3} fill={palette.woodDark} />
+      <rect x={988} y={698} width={16} height={16} rx={3} fill={palette.woodDark} />
+
+      {/* 挂历 */}
+      <Thing thing="calendar" label={p.labels.calendar} isOff={p.off.calendar} x={1448} y={112} onActivate={p.onThing} onHover={p.onHover}>
         <CalendarArt palette={palette} {...p.today} />
       </Thing>
 
-      <Thing thing="frame" label={p.labels.frame} x={1040} y={120} onActivate={p.onThing} onHover={p.onHover}>
-        <FrameArt palette={palette} w={150} h={196} photoUrl={p.framedPhotoUrl} gilded={false} />
+      {/* 落地的展览柜 */}
+      <Thing thing="shelf" label={p.labels.shelf} isOff={p.off.shelf} x={1096} y={300} onActivate={p.onThing} onHover={p.onHover}>
+        <CabinetArt palette={palette} w={230} h={320} shelves={[top, bottom]} />
+        {p.notices.shelf && <NoticeDot cx={222} cy={16} still={p.still} />}
+      </Thing>
+      {/* 柜顶一盆绿植 */}
+      <g>
+        <path d="M1210 300 h44 l-6 -30 h-32 Z" fill="#b98a63" />
+        {[-16, -4, 8, 18].map((dx, i) => (
+          <ellipse key={dx} cx={1232 + dx} cy={252 - (i % 2) * 10} rx={13} ry={17} fill="#7c9b74" transform={`rotate(${dx * 1.6} 1232 258)`} />
+        ))}
+      </g>
+
+      {/* 相框 */}
+      <Thing thing="frame" label={p.labels.frame} x={1036} y={132} onActivate={p.onThing} onHover={p.onHover}>
+        <FrameArt palette={palette} w={118} h={156} photoUrl={p.framedPhotoUrl} gilded={false} />
       </Thing>
 
-      <Thing thing="shelf" label={p.labels.shelf} isOff={p.off.shelf} x={1250} y={0} onActivate={p.onThing} onHover={p.onHover}>
-        <g transform="translate(0 230)">
-          <ShelfBoard palette={palette} w={290} items={top} glass={false} books={0} />
-        </g>
-        <g transform="translate(0 360)">
-          <ShelfBoard palette={palette} w={290} items={bottom} glass={false} books={p.shelf.length > 3 ? 3 : 5} />
-        </g>
-        {p.notices.shelf && <NoticeDot cx={300} cy={140} still={p.still} />}
-      </Thing>
-
-      {/* 书桌 */}
-      <rect x={1150} y={520} width={420} height={24} rx={6} fill={palette.wood} />
-      <rect x={1166} y={544} width={22} height={210} fill={palette.woodDark} />
+      {/* 书桌（和柜子分开） */}
+      <rect x={1352} y={556} width={240} height={22} rx={6} fill={palette.wood} />
+      <rect x={1366} y={578} width={20} height={192} fill={palette.woodDark} />
+      <rect x={1556} y={578} width={20} height={192} fill={palette.woodDark} />
       {/* 台灯 */}
-      <rect x={1474} y={500} width={40} height={10} rx={4} fill={palette.ink} />
-      <line x1={1494} y1={500} x2={1474} y2={430} stroke={palette.ink} strokeWidth={6} strokeLinecap="round" />
-      <path d="M1440 434 l64 -10 l-12 -40 l-44 6 Z" fill={palette.accent} />
+      <rect x={1518} y={534} width={38} height={10} rx={4} fill={palette.ink} />
+      <line x1={1537} y1={534} x2={1522} y2={470} stroke={palette.ink} strokeWidth={6} strokeLinecap="round" />
+      <path d="M1494 474 l58 -10 l-12 -36 l-38 6 Z" fill={palette.accent} />
 
-      <Thing thing="diary" label={p.labels.diary} isOff={p.off.diary} x={1230} y={474} onActivate={p.onThing} onHover={p.onHover}>
-        <DiaryArt palette={palette} />
+      {/* 桌上上锁的日记 */}
+      <Thing thing="diary" label={p.labels.diary} isOff={p.off.diary} x={1372} y={508} onActivate={p.onThing} onHover={p.onHover}>
+        <DiaryArt palette={palette} locked />
         {p.notices.diary && <NoticeDot cx={112} cy={-6} still={p.still} />}
       </Thing>
 
-      <Thing thing="drawer" label={p.labels.drawer} x={1390} y={544} onActivate={p.onThing} onHover={p.onHover}>
-        <DrawerArt palette={palette} w={170} h={210} />
-      </Thing>
+      {/* 地毯和矮桌（不压书桌、也不压柜子） */}
+      <ellipse cx={860} cy={812} rx={250} ry={62} fill={palette.rug} />
+      <ellipse cx={860} cy={812} rx={250} ry={62} fill="none" stroke={palette.rugEdge} strokeWidth={8} strokeDasharray="4 14" />
+      <rect x={742} y={760} width={20} height={66} fill={palette.woodDark} />
+      <rect x={958} y={760} width={20} height={66} fill={palette.woodDark} />
+      <rect x={722} y={734} width={276} height={28} rx={10} fill={palette.woodLight} />
+      <rect x={930} y={698} width={32} height={36} rx={6} fill={palette.paper} />
+      <path d="M962 708 q15 6 0 17" fill="none" stroke={palette.paper} strokeWidth={6} />
 
-      {/* 地毯和矮桌 */}
-      <ellipse cx={1000} cy={800} rx={300} ry={70} fill={palette.rug} />
-      <ellipse cx={1000} cy={800} rx={300} ry={70} fill="none" stroke={palette.rugEdge} strokeWidth={8} strokeDasharray="4 14" />
-      <rect x={860} y={740} width={20} height={70} fill={palette.woodDark} />
-      <rect x={1120} y={740} width={20} height={70} fill={palette.woodDark} />
-      <rect x={840} y={716} width={320} height={30} rx={10} fill={palette.woodLight} />
-      {/* 桌上的马克杯 */}
-      <rect x={1080} y={680} width={34} height={38} rx={6} fill={palette.paper} />
-      <path d="M1114 690 q16 6 0 18" fill="none" stroke={palette.paper} strokeWidth={6} />
-
-      <Thing thing="phone" label={p.labels.phone} x={950} y={620} onActivate={p.onThing} onHover={p.onHover}>
+      {/* 桌子上的手机 */}
+      <Thing thing="phone" label={p.labels.phone} isOff={p.off.phone} x={800} y={700} onActivate={p.onThing} onHover={p.onHover}>
         <g transform="scale(0.8) rotate(-60 34 56) translate(0 40)">
           <PhoneArt glowing={Boolean(p.notices.phone)} still={p.still} />
         </g>
         {p.notices.phone && <NoticeDot cx={96} cy={30} still={p.still} />}
       </Thing>
+
+      {/* 吸顶灯 */}
+      <line x1={860} y1={16} x2={860} y2={56} stroke={palette.ink} strokeWidth={3} />
+      <path d="M812 56 h96 l-14 32 h-68 Z" fill={palette.paper} />
     </g>
   );
 }
@@ -354,7 +385,7 @@ function Mansion(p: RoomProps) {
       <ellipse cx={1180} cy={720} rx={90} ry={22} fill={palette.woodLight} />
       <rect x={1172} y={720} width={16} height={110} fill={palette.woodDark} />
       <ellipse cx={1180} cy={830} rx={50} ry={10} fill={palette.woodDark} />
-      <Thing thing="phone" label={p.labels.phone} x={1130} y={640} onActivate={p.onThing} onHover={p.onHover}>
+      <Thing thing="phone" label={p.labels.phone} isOff={p.off.phone} x={1130} y={640} onActivate={p.onThing} onHover={p.onHover}>
         <g transform="scale(0.7) rotate(-62 34 56) translate(0 30)">
           <PhoneArt glowing={Boolean(p.notices.phone)} still={p.still} />
         </g>
@@ -379,10 +410,6 @@ function Mansion(p: RoomProps) {
 }
 
 /** 公寓的两块搁板：上面摆 `first` 件，其余摆下面。 */
-function splitShelf(items: ShelfItem[], first: number): [ShelfItem[], ShelfItem[]] {
-  return [items.slice(0, first), items.slice(first)];
-}
-
 /** 画好的屋子里每样东西：从它的位置（中心）到它画的原点差多少，怎么画。 */
 const PICTURE_THINGS: Record<HomeThing, { offset: [number, number] }> = {
   mailbox: { offset: [-42, -70] },
@@ -392,6 +419,7 @@ const PICTURE_THINGS: Record<HomeThing, { offset: [number, number] }> = {
   shelf: { offset: [-125, 35] },
   diary: { offset: [-60, -24] },
   drawer: { offset: [-60, -55] },
+  fridge: { offset: [-96, -220] },
   phone: { offset: [-24, -40] },
 };
 
@@ -454,7 +482,9 @@ function PictureRoom(p: SceneProps & { pictureUrl: string; palette: RoomPalette 
     </Thing>
   );
   // 拖着的那样画在最上面。
-  const order: HomeThing[] = ["window", "frame", "calendar", "shelf", "mailbox", "drawer", "diary", "phone"];
+  const order: HomeThing[] = [
+    "window", "frame", "calendar", "shelf", "fridge", "mailbox", "diary", "phone",
+  ];
   const drawn = dragging ? [...order.filter((t) => t !== dragging.thing), dragging.thing] : order;
   const arts: Record<HomeThing, ReactNode> = {
     mailbox: <MailboxArt palette={palette} hasLetters={Boolean(p.notices.mailbox)} still={p.still} brass={p.room === "mansion"} />,
@@ -478,6 +508,7 @@ function PictureRoom(p: SceneProps & { pictureUrl: string; palette: RoomPalette 
       </g>
     ),
     drawer: <GiftBoxArt palette={palette} />,
+    fridge: <FridgeArt palette={palette} notes={p.fridgeNotes} still={p.still} />,
     phone: (
       <g>
         <g transform="scale(0.7)">

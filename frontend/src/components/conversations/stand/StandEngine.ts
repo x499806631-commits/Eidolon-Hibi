@@ -312,7 +312,7 @@ export class StandEngine {
    * 点在画布上 (`x`, `y`)（CSS 像素，相对画布左上角）碰到了她的哪儿（FORK.md「立绘触摸」）；
    * 还没画出来、没碰到她时是 null。
    */
-  touchedAt(x: number, y: number): TouchPart | null {
+  touchedAt(x: number, y: number, chest = false): TouchPart | null {
     const pose = this.pose;
     const view = this.view;
     const { clientWidth, clientHeight } = this.canvas;
@@ -321,7 +321,7 @@ export class StandEngine {
       x: view.x + (x / clientWidth - 0.5) * view.width,
       y: view.y + (0.5 - y / clientHeight) * view.height,
     };
-    return partAt(at, this.bodyOf(pose));
+    return partAt(at, this.bodyOf(pose), chest);
   }
 
   /** 她身上能摸的几处，这一帧在哪儿。 */

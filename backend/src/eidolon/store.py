@@ -28,7 +28,7 @@ from eidolon.producer import Birthday, ProducerProfile
 from eidolon.reply_format import Segment
 
 Role = Literal["user", "character"]
-EventKind = Literal["hung_up", "gift", "ended", "missed_call", "keepsake", "outing"]
+EventKind = Literal["hung_up", "gift", "ended", "missed_call", "keepsake", "outing", "ticket"]
 PhotoStatus = Literal["pending", "ready", "failed"]
 """A photo being generated, sent, or not sent after all."""
 PhotoFailure = Literal["timeout", "service_error", "bad_image", "own_key_failed", "used_up"]
@@ -900,7 +900,7 @@ class Store:
         return conversation_id in self._taking_turns
 
     async def add_reach_out(
-        self, conversation_id: str, said: list[Segment], contact: datetime, in_call: bool
+        self, conversation_id: str, said: list[Segment], contact: datetime | None, in_call: bool
     ) -> ReachOut:
         """Record what she said first in the conversation, now, as she thought it after the
         user and she were last in touch at `contact`; not seen yet. It is not,
@@ -947,6 +947,11 @@ class Store:
     async def appeals_made(self, user_id: str) -> list[str]:
         """When the user appealed, every time, with every character (ISO)."""
         return await self._db.read(read_appeals_made, user_id)
+
+    async def add_ticket_card(self, conversation_id: str, card: dict) -> None:
+        """Record, in the conversation, the card of the tickets she brought (GLOSSARY.md
+        「叶月券」)."""
+        await self._db.write(add_ticket_card, conversation_id, card, _now())
 
     async def add_photo_reach_out(
         self, conversation_id: str, said: list[Segment], photo: "NewPhoto | None"
@@ -1834,7 +1839,7 @@ def _add_reach_out(
     db: sqlite3.Connection,
     conversation_id: str,
     said: list[Segment],
-    contact: datetime,
+    contact: datetime | None,
     created_at: str,
 ) -> ReachOut:
     ja, zh = "".join(s.ja for s in said), "".join(s.zh for s in said)
@@ -1852,7 +1857,7 @@ def _add_reach_out(
         current is None or current[0] != conversation_id
         or read_ended(db, conversation_id) is not None
         or _last_contact_in(db, conversation_id) != contact
-        or (reached_out_at is not None and _at(reached_out_at) >= contact)
+        or (reached_out_at is not None and contact is not None and _at(reached_out_at) >= contact)
     ):
         raise ReachOutRefused()
     cursor = db.execute(
@@ -1938,6 +1943,16 @@ def _insert_message(
     )
     assert cursor.lastrowid is not None
     return Message(cursor.lastrowid, role, text, ja, zh, created_at, segments or [], affinity)
+
+
+def add_ticket_card(db: sqlite3.Connection, conversation_id: str, card: dict, at: str) -> None:
+    """Record, through `db`, that she brought the producer the tickets the day's tasks earned
+    (GLOSSARY.md「叶月券」), its card (`card`: the kinds, by name) shown in the conversation."""
+    db.execute(
+        "INSERT INTO conversation_events (conversation_id, kind, created_at, note)"
+        " VALUES (?, ?, ?, ?)",
+        (conversation_id, "ticket", at, json.dumps(card, ensure_ascii=False)),
+    )
 
 
 def add_outing_card(db: sqlite3.Connection, conversation_id: str, card: dict, at: str) -> None:

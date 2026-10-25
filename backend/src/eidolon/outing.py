@@ -86,6 +86,16 @@ CREATE TABLE IF NOT EXISTS outings (
     UNIQUE (user_id, character_id, day, kind)
 );
 -- The backgrounds drawn for each stop of each place, for a user (with image generation).
+-- 来过家里的偶像留下的便签（GLOSSARY.md「冰箱」）。
+CREATE TABLE IF NOT EXISTS fridge_notes (
+    user_id TEXT NOT NULL REFERENCES users(id),
+    character_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    note TEXT NOT NULL,
+    message TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, character_id, day)
+);
 CREATE TABLE IF NOT EXISTS outing_backgrounds (
     user_id TEXT NOT NULL REFERENCES users(id),
     spot TEXT NOT NULL,
@@ -95,6 +105,27 @@ CREATE TABLE IF NOT EXISTS outing_backgrounds (
     PRIMARY KEY (user_id, spot, stop)
 );
 """
+
+
+def _fridge_notes_of(db: sqlite3.Connection, user_id: str) -> list[tuple[str, str, str]]:
+    """The last five notes left on the fridge, newest first: whose, what, which day."""
+    rows = db.execute(
+        "SELECT character_id, note, day FROM fridge_notes WHERE user_id = ?"
+        " ORDER BY created_at DESC LIMIT 5",
+        (user_id,),
+    ).fetchall()
+    return [(row[0], row[1], row[2]) for row in rows]
+
+
+def _keep_note(
+    db: sqlite3.Connection, user_id: str, character_id: str, day: str, note: str, message: str,
+    at: str,
+) -> None:
+    db.execute(
+        "INSERT OR REPLACE INTO fridge_notes (user_id, character_id, day, note, message, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (user_id, character_id, day, note, message, at),
+    )
 
 
 class NoDateToday(Exception):
@@ -409,6 +440,29 @@ class Outings:
                 "- 制作人用（动作：……）写的是他当面做的事，自然地回应。\n"
                 "- 不要自己说要走或者结束，由制作人决定。"
             )
+        home = ""
+        if outing.spot == "producer_home":
+            notes = await self._db.read(_fridge_notes_of, conversation.user_id)
+            known = getattr(self, "_characters", {}) or {}
+            told = "".join(
+                f"\n- 冰箱上贴着{(known[c].name if c in known else c)}写的便签：「{note}」（{day}）"
+                for c, note, day in notes
+            )
+            mention = (
+                "\n- 看到冰箱上别人的便签时，可能会提起来"
+                "（感叹、惊讶、吃醋、或装作没看见），"
+                "按你的性格和与那人的关系。"
+                if notes
+                else ""
+            )
+            home = (
+                "\n# 在他家\n这里是制作人的家，只有你们两个。\n"
+                "- 比平常更近、更暧是，也更容易害羞；"
+                "但怎么回应照你的性格和你们现在的关系。\n"
+                "- 他家里的东西、他生活的痕迹都看得见，可以随口提一提。\n"
+                "- 被碰到时会明显慌：躲、嗔、或小声认了，都可以；也可能真的生气。"
+                f"{told}{mention}"
+            )
         late = (
             f"\n- 制作人比约好的时间晚到了 {outing.late_minutes} 分钟，你等了他很久；见面时按你的性格说一句，之后就不要再提。"
             if outing.late_minutes > 0 and outing.stop == 0 else ""
@@ -421,7 +475,7 @@ class Outings:
             "- 制作人用（动作：……）写的是他当面做的事，自然地回应。\n"
             "- 围绕这一站能看到、能做的事聊；隔几轮可以自然地发生一点小事，不要每轮都有。\n"
             "- 不要自己说去下一站或结束约会，由制作人决定。"
-            f"{late}"
+            f"{late}{home}"
         )
 
     async def photo(self, user_id: str, outing_id: int, wish: str) -> str:
@@ -542,6 +596,8 @@ class Outings:
         )
         score = summary.get("score")
         most = MAX_SCORE if outing.kind == "date" else MAX_ENCOUNTER_SCORE
+        if outing.spot == "producer_home" and isinstance(score, int | float):
+            score = max(0, score)  # 上门的约会不管她多生气，好感都不会减
         if isinstance(score, int | float) and self._affinities is not None:
             await self._affinities.moved_by(
                 user_id, outing.character_id, float(max(-most, min(most, score)))
@@ -562,6 +618,11 @@ class Outings:
                 )
             except Exception:
                 log.exception("noting a day out for the diary failed")
+        if outing.spot == "producer_home" and character is not None:
+            try:
+                await self._leave_note(outing, character, summary, now)
+            except Exception:
+                log.warning("leaving a note on the fridge failed", exc_info=True)
         if self._relations is not None:
             await self._relations.tell(
                 user_id, outing.character_id,
@@ -610,6 +671,51 @@ class Outings:
         score = read.get("score")
         kept["score"] = int(score) if isinstance(score, int | float) else 0
         return kept
+
+    async def _leave_note(
+        self, outing: "Outing", character: Character, summary: dict, now: datetime
+    ) -> None:
+        """她离开时在冰箱上留下的一张便签（GLOSSARY.md「冰箱」）。"""
+        rules = (
+            "# 在冰箱上留一张便签\n"
+            "你刚从制作人的家里回来，走的时候在他的冰箱上贴了一张便签。\n"
+            f"今天发生的事：{summary.get('recap', '')}\n"
+            "- 便签的核心是关心他的生活：吃饭、睡觉、撬夜、天气、"
+            "身体、下次见面前要做的事——越具体越好，像真正记得他怎么过日子的人写的。\n"
+            "- 在关心之外，再少量表达一点你自己的情绪（不舍、开心、有点在意、"
+            "害羞——适可而止，一两句就够，别把它写成告白）。\n"
+            "- 只写 JSON：{\"note\": \"便签上那几行字，不超过 40 字，用你的口吻\", "
+            "\"message\": \"点开才看得到的整段，先叮嘱他的生活，"
+            "再带一点自己的心情，2~4 句\"}\n"
+            "- 一定要是**你写的**：用你自己的说话方式（口癖、对他的称呼、"
+            "句子长短、是不是爱开玩笑），带上你自己的习惯和生活里的细节"
+            "（工作、作息、平时在忙什么），让他一眼就能认出是你写的；"
+            "不要写成放之四海而皆准的祝福语。\n"
+            "- 别写接下来要约会的事。"
+        )
+        lease = self._config.lease()
+        try:
+            llm: ChatLLM = lease.keys.memory_llm
+            answer = "".join(
+                [c async for c in llm.stream([ChatMessage("system", rules)]) if isinstance(c, str)]
+            )
+        finally:
+            lease.release()
+        found = re.search(r"\{.*\}", answer, re.S)
+        if not found:
+            return
+        try:
+            read = json.loads(found.group(0))
+        except ValueError:
+            return
+        note = str(read.get("note") or "").strip()[:80]
+        message = str(read.get("message") or "").strip()[:400]
+        if not note:
+            return
+        await self._db.write(
+            _keep_note, outing.user_id, character.id, outing.day.isoformat(), note, message,
+            now.astimezone(UTC).isoformat(),
+        )
 
     async def played(self, user_id: str, character_id: str, day: str) -> bool:
         """Whether the day out of `day` was met."""

@@ -32,7 +32,12 @@ const PHOTO_POLL_MS = 3000;
  * 约会那段对话（GLOSSARY.md「约会」）：读出来、发一句、等她回完。约会存成一段自己的对话，
  * 不经过对话页的 LiveConversation；说的每一句照样是那段对话的回合。
  */
-export function useOutingTalk(conversationId: string | null, userId: string) {
+export function useOutingTalk(
+  conversationId: string | null,
+  userId: string,
+  /** 她的回复到齐了（约会里拿去合成声音）。 */
+  onHerReply?: (segments: Segment[]) => void,
+) {
   const [lines, setLines] = useState<TalkLine[]>([]);
   const [isBusy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -81,6 +86,7 @@ export function useOutingTalk(conversationId: string | null, userId: string) {
           if (event.type === "done") {
             done = true;
             const reply = event.message;
+            if (onHerReply && reply.segments.length > 0) onHerReply(reply.segments);
             setLines((before) =>
               before.map((l) =>
                 l.key === `hers-${at}`
@@ -98,7 +104,7 @@ export function useOutingTalk(conversationId: string | null, userId: string) {
       if (!done) setLines((before) => before.filter((l) => l.key !== `hers-${at}` && l.key !== `mine-${at}`));
       setBusy(false);
     },
-    [conversationId, isBusy, userId],
+    [conversationId, isBusy, userId, onHerReply],
   );
 
   return { lines, isBusy, failure, send, reload };

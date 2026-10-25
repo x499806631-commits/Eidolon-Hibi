@@ -16,11 +16,14 @@ import { toFailure, type Failure } from "@/lib/failure";
 import {
   changeHome,
   drawRoom,
+  getFridgeNotes,
   getHome,
+  pickUnread,
   roomPictureUrl,
   SHELF_SPACES,
   THING_GOES_TO,
   timeOfDay,
+  type FridgeNote,
   type HomeState,
   type HomeThing,
   type Room,
@@ -28,9 +31,10 @@ import {
 } from "@/lib/home";
 import { getCabinet, keepsakeImageUrl } from "@/lib/keepsakes";
 import { unreadLetters } from "@/lib/letters";
-import { AlbumIcon, ArrangeIcon, DrawRoomIcon, MapIcon, SwitchRoomIcon } from "@/theme/icons";
+import { AlbumIcon, ArrangeIcon, DrawRoomIcon, SwitchRoomIcon } from "@/theme/icons";
 
 import { AlbumDialog } from "./AlbumDialog";
+import { FridgeDialog } from "./FridgeDialog";
 import { PICTURE_HEIGHT, RoomScene, SCENE_HEIGHT, SCENE_WIDTH, sceneSize } from "./RoomScene";
 import type { ShelfItem } from "./RoomThings";
 
@@ -53,6 +57,8 @@ export function HomePage() {
   const [hovered, setHovered] = useState<HomeThing | null>(null);
   const [isCurtainClosed, setCurtainClosed] = useState(false);
   const [isAlbumOpen, setAlbumOpen] = useState(false);
+  const [fridge, setFridge] = useState<FridgeNote[]>([]);
+  const [isFridgeOpen, setFridgeOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [isArranging, setArranging] = useState(false);
   const [isDrawing, setDrawing] = useState(false);
@@ -81,6 +87,10 @@ export function HomePage() {
         );
       },
       () => {}, // 纪念品关着、读不到：架子空着
+    );
+    getFridgeNotes().then(
+      (notes) => current && setFridge(notes),
+      () => {}, // 读不到就当冰箱上还没便签
     );
     const timer = setInterval(() => setNow(new Date()), CLOCK_MS);
     return () => {
@@ -115,6 +125,8 @@ export function HomePage() {
     mailbox: hiddenBySwitch("letters", features),
     diary: hiddenBySwitch("diary", features),
     shelf: hiddenBySwitch("keepsakes", features),
+    // 手机只在有没看过的消息时能点（见 `onThing`）。
+    phone: !phone,
   };
   const notices: Partial<Record<HomeThing, boolean>> = {
     mailbox: letters && !off.mailbox,
@@ -124,7 +136,21 @@ export function HomePage() {
   };
   const labels = labelsOf(notices);
 
+  // 手机不通到对话列表：只有她发来没看过的消息时才亮着，点一下随机进其中一位，落到那一句。
+  const openUnread = () => {
+    const pick = pickUnread(latest);
+    if (pick !== null) go(`/conversation/${encodeURIComponent(pick)}`);
+  };
+
   const onThing = (thing: HomeThing) => {
+    if (thing === "phone") {
+      openUnread();
+      return;
+    }
+    if (thing === "fridge") {
+      setFridgeOpen(true);
+      return;
+    }
     const to = THING_GOES_TO[thing];
     if (to) go(to);
     else if (thing === "frame") setAlbumOpen(true);
@@ -210,12 +236,6 @@ export function HomePage() {
             </Button>
           )}
           {!isArranging && (
-            <Button variant="ghost" size="sm" onClick={() => go("/home/map")} aria-label={copy.map.open}>
-              <MapIcon />
-              <span className="max-sm:hidden">{copy.map.open}</span>
-            </Button>
-          )}
-          {!isArranging && (
             <Button variant="ghost" size="sm" onClick={() => setAlbumOpen(true)} aria-label={t.album.title}>
               <AlbumIcon />
               <span className="max-sm:hidden">{t.album.title}</span>
@@ -246,6 +266,7 @@ export function HomePage() {
               isCurtainClosed={isCurtainClosed}
               framedPhotoUrl={home.framed_photo ? photoImageUrl(home.framed_photo) : null}
               shelf={shelf}
+              fridgeNotes={fridge}
               notices={notices}
               off={off}
               labels={labels}
@@ -264,6 +285,7 @@ export function HomePage() {
           </p>
         </div>
       )}
+      <FridgeDialog open={isFridgeOpen} onOpenChange={setFridgeOpen} notes={fridge} />
       <AlbumDialog
         open={isAlbumOpen}
         onOpenChange={setAlbumOpen}

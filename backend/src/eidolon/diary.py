@@ -135,13 +135,17 @@ class Entry:
     created_at: str
     read_at: str | None
     unlocked: bool = False
+    needs_key: bool = False
+    """这一天有约会：整篇要日记钥匙才能打开。"""
     """Opened with a diary key (GLOSSARY.md「日记钥匙」): all of it shown, whatever her tier."""
 
     def shown(self, status: Status | None) -> dict:
         """As the producer reads it now, `status` her affinity with them (None while affinity
         is off): what of it they may read, and only that; and whether a diary key would show
         them more (`unlockable`)."""
-        how: Shown = "secret" if self.unlocked else shown_by(status)
+        how: Shown = (
+            "secret" if self.unlocked else "opening" if self.needs_key else shown_by(status)
+        )
         segments: tuple[Segment, ...] = ()
         if how == "opening":
             segments = self.segments[:1]
@@ -484,7 +488,8 @@ class Diary:
             return None
         finally:
             lease.release()
-        entry = await self._db.write(_keep, user_id, character_id, day, said, now)
+        had_date = await self._db.read(_had_a_date, user_id, character_id, day)
+        entry = await self._db.write(_keep, user_id, character_id, day, said, now, had_date)
         await recording.finish("success")
         return entry
 
@@ -494,6 +499,19 @@ def _open(db: sqlite3.Connection) -> None:
     columns = {row[1] for row in db.execute("PRAGMA table_info(diary_entries)")}
     if "unlocked" not in columns:
         db.execute("ALTER TABLE diary_entries ADD COLUMN unlocked INTEGER NOT NULL DEFAULT 0")
+    if "needs_key" not in columns:
+        db.execute("ALTER TABLE diary_entries ADD COLUMN needs_key INTEGER NOT NULL DEFAULT 0")
+
+
+def _had_a_date(
+    db: sqlite3.Connection, user_id: str, character_id: str, day: date
+) -> bool:
+    """这一天她和制作人是不是去过约会（结束的那种）。"""
+    return db.execute(
+        "SELECT 1 FROM outings WHERE user_id = ? AND character_id = ? AND day = ?"
+        " AND kind = 'date' AND ended_at IS NOT NULL",
+        (user_id, character_id, day.isoformat()),
+    ).fetchone() is not None
 
 
 def _zone(db: sqlite3.Connection, user_id: str) -> ZoneInfo:
@@ -552,14 +570,15 @@ def _tried(
 
 def _keep(
     db: sqlite3.Connection, user_id: str, character_id: str, day: date,
-    said: Sequence[Segment], now: datetime,
+    said: Sequence[Segment], now: datetime, needs_key: bool = False,
 ) -> Entry:
     kept, secret = split_secret(said)
     db.execute(
         "INSERT OR REPLACE INTO diary_entries"
-        " (user_id, character_id, day, segments, secret, created_at)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
-        (user_id, character_id, day.isoformat(), _stored(kept), _stored(secret), now.isoformat()),
+        " (user_id, character_id, day, segments, secret, created_at, needs_key)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (user_id, character_id, day.isoformat(), _stored(kept), _stored(secret), now.isoformat(),
+         int(needs_key)),
     )
     row = db.execute(
         "SELECT * FROM diary_entries WHERE user_id = ? AND character_id = ? AND day = ?",
@@ -608,4 +627,5 @@ def _entry(row: tuple) -> Entry:
     return Entry(
         id_, character_id, date.fromisoformat(day), _segments(segments), _segments(secret),
         created_at, read_at, bool(row[8]) if len(row) > 8 else False,
+        bool(row[9]) if len(row) > 9 else False,
     )

@@ -84,6 +84,7 @@ import { FocusSetup } from "./FocusSetup";
 import { FocusTimerBar } from "./FocusTimerBar";
 import { EVENT_ICONS, eventText } from "./EventIcon";
 import { LiveCallLayer } from "./CallLayer";
+import { ErrandButton } from "./ErrandButton";
 import { OutfitPicker } from "./OutfitPicker";
 import { PastConversations } from "./PastConversations";
 import { PhotoBlock } from "./PhotoBlock";
@@ -272,6 +273,7 @@ export function ConversationView({
           )
         )}
       </div>
+      {character.id === "hazuki" && <ErrandButton headerKey={headerKey} />}
       {phoneKey}
       {trophy && <TrophyCue key={trophy.key} trophy={trophy} isReducedMotion={isReducedMotion} />}
       {/* 礼貌的 live region 一直在，奖杯出现时读「成就，抽奖 +n」；按 key 换节点，同样的 n 再来一次也读 */}

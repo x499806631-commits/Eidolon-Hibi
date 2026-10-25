@@ -68,6 +68,9 @@ class _Facts:
 
 # 做过的事：(数什么, 多少次, 称号, 怎么得到)。次数最多一百。
 _DOINGS: tuple[tuple[str, int, str, str], ...] = (
+    ("errands", 1, "事务员的工作", "第一次拜托七草叶月替你做完当天的每日任务"),
+    ("errands", 10, "拜托了叶月小姐！", "拜托七草叶月替你做完 10 天的每日任务"),
+    ("errands", 30, "最可靠（？）的后援", "拜托七草叶月替你做完 30 天的每日任务"),
     ("letters", 1, "信箱有回音了", "第一次收到她们的来信"),
     ("letters", 10, "情意渐浓", "收到第 10 封来信"),
     ("letters", 30, "一叠信纸", "收到第 30 封来信"),
@@ -135,6 +138,11 @@ _HERS: tuple[tuple[str, str], ...] = (
     ("hazuki", "事务所的灯一直亮着"),
 )
 
+# 两位的好感都到了 100：(她们的 id, 称号, 怎么得到)。
+_PAIRS: tuple[tuple[tuple[str, str], str, str], ...] = (
+    (("nichika", "hazuki"), "姐妹花？", "七草にちか和七草はづき的好感度都到了 100"),
+)
+
 # 一个组合的人都到了亲近：(组合, 成员, 称号)。
 _UNITS: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("illumination STARS", ("mano", "hiori", "meguru"), "照亮夜空的星光"),
@@ -183,6 +191,13 @@ def _unit(members: Sequence[str]) -> Callable[[_Facts], bool]:
     return lambda f: all(f.reached.get(c, -1) >= _rank("close") for c in members)
 
 
+def _pair(one: str, other: str) -> Callable[[_Facts], bool]:
+    def done(f: _Facts) -> bool:
+        return f.values.get(one, 0.0) >= HIGHEST and f.values.get(other, 0.0) >= HIGHEST
+
+    return done
+
+
 def catalog(characters: Mapping[str, Character]) -> list[Badge]:
     """Every title there is, by the characters there are."""
     found = [
@@ -199,6 +214,9 @@ def catalog(characters: Mapping[str, Character]) -> list[Badge]:
     everyone = list(characters)
     for tier, n, name, how in _MANY:
         found.append(Badge(f"{tier}_{n or 'all'}", name, how, "affinity", _many(tier, n, everyone)))
+    for pair, name, how in _PAIRS:
+        if all(m in characters for m in pair):
+            found.append(Badge(f"pair_{pair[0]}", name, how, "affinity", _pair(*pair)))
     for unit, members, name in _UNITS:
         if all(m in characters for m in members):
             found.append(Badge(
@@ -214,6 +232,18 @@ def _count(db: sqlite3.Connection, sql: str, *args: object) -> float:
     except sqlite3.OperationalError:  # 那张表这个部署里没有
         return 0
     return float(row[0] or 0) if row else 0
+
+
+def _errands(db: sqlite3.Connection, user_id: str) -> float:
+    """How many days she has done the daily tasks for the user; none where she never can."""
+    try:
+        return _count(
+            db,
+            "SELECT COUNT(DISTINCT day) FROM daily_errands WHERE user_id = ?",
+            user_id,
+        )
+    except sqlite3.OperationalError:  # 还没开过每日任务（表还没建）
+        return 0.0
 
 
 def _facts(db: sqlite3.Connection, user_id: str) -> _Facts:
@@ -247,6 +277,7 @@ def _facts(db: sqlite3.Connection, user_id: str) -> _Facts:
         "days": progress("days"),
         "call_minutes": progress("call_time") / 60,
         "turns": progress("turns"),
+        "errands": _errands(db, user_id),
     }
     try:
         values = {

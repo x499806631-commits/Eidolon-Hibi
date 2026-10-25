@@ -50,6 +50,7 @@ from eidolon.affinity import (
     BELOW_TRUST,
     DRAW_ODDS,
     DRAWS_PER_DAY,
+    HIGHEST,
     MAX_DRAWS,
     PITY,
     Affinities,
@@ -77,6 +78,11 @@ CREATE TABLE IF NOT EXISTS gift_balances (
     given_on TEXT NOT NULL,
     reset_cards INTEGER NOT NULL DEFAULT 0,
     since_rare INTEGER NOT NULL DEFAULT 0
+);
+-- 叶月券第一次到手的时刻（GLOSSARY.md「叶月券」）：好感第一次满就记下，之后不再消失。
+CREATE TABLE IF NOT EXISTS hazuki_unlocked (
+    user_id TEXT PRIMARY KEY REFERENCES users(id),
+    unlocked_at TEXT NOT NULL
 );
 -- How many of each kind of ticket each user has (GLOSSARY.md「体验券」).
 CREATE TABLE IF NOT EXISTS gift_tickets (
@@ -126,6 +132,12 @@ CREATE TABLE IF NOT EXISTS gift_rewards (
 
 RESET_CARD = "reset_card"
 """What a draw gives that is not a gift."""
+
+TITLE_TICKET = 30
+"""How many titles earn one ticket a day, on top of the draw chances (GLOSSARY.md「称号」)."""
+
+HAZUKI_TICKET = 100.0
+"""How close she has to be for the ticket that asks her anything without one (GLOSSARY.md「叶月券」)."""
 
 TICKET = "ticket:"
 """What a ticket of a kind is drawn as: `ticket:letter`."""
@@ -301,6 +313,8 @@ class Reward:
     key: str
     draws: int
     reset_cards: int = 0
+    tickets: int = 0
+    """Tickets of the kinds the user can use now, each as likely, if any bear this reward."""
 
 
 @dataclass(frozen=True)
@@ -378,13 +392,27 @@ class Gifts:
         assert found is not None
         return found
 
+    def title_ticket(self, db: sqlite3.Connection, user_id: str, today: date) -> None:
+        """Give the user the ticket a day that enough titles earn (`TITLE_TICKET`), once a
+        day, through `db`, in the transaction the day's draw chances are given in."""
+        from eidolon import badges
+
+        if badges.earned_count(db, user_id) < TITLE_TICKET:
+            return
+        _credit(
+            db, user_id, Reward(f"title_ticket:{today.isoformat()}", 0, tickets=1),
+            self._clock(), tuple(self._ticket_kinds(db, user_id)), self._random,
+        )
+
     def draw(self, db: sqlite3.Connection, user_id: str, *, all: bool = False) -> Drawn:
         """Draw once, or as many times as the user has chances if `all`, having been given
         the chances due today, through `db`, in the transaction what drawing counts towards
         is kept in (`Happenings.draw`), so that two drawing at once draw no more than there
         are chances. Gifts are to be open (`refuse_unless_open`). Raises NoDraws if there are
         no chances to draw."""
-        _give(db, user_id, _user_day(db, user_id, self._clock()))
+        today = _user_day(db, user_id, self._clock())
+        _give(db, user_id, today)
+        self.title_ticket(db, user_id, today)
         draws, since_rare = db.execute(
             "SELECT draws, since_rare FROM gift_balances WHERE user_id = ?", (user_id,)
         ).fetchone()
@@ -542,7 +570,7 @@ class Gifts:
         db: sqlite3.Connection,
         user_id: str,
         due: Callable[[sqlite3.Connection, datetime], Iterable[Reward]],
-    ) -> tuple[list[Reward], datetime]:
+    ) -> tuple[list[Reward], datetime, list[str]]:
         """Give the user each reward `due` says is due that they have not been given yet by
         its key, having been given the draw chances due today; one with no draw chances yet
         is given the new user's one first. Gifts are to be open, as the one who rewards
@@ -554,9 +582,19 @@ class Gifts:
         self._notice(db, True)
         now = self._clock()
         rewards = list(due(db, now))
-        _give(db, user_id, _user_day(db, user_id, now))
-        given = [r for r in rewards if _credit(db, user_id, r, now)]
-        return given, now
+        today = _user_day(db, user_id, now)
+        _give(db, user_id, today)
+        self.title_ticket(db, user_id, today)
+        kinds = tuple(self._ticket_kinds(db, user_id))
+        given: list[Reward] = []
+        tickets: list[str] = []
+        for r in rewards:
+            granted = _credit(db, user_id, r, now, kinds, self._random)
+            if granted is None:
+                continue
+            given.append(r)
+            tickets.extend(granted)
+        return given, now, tickets
 
     def reward_everyone(
         self,
@@ -574,7 +612,7 @@ class Gifts:
                 "SELECT 1 FROM gift_balances WHERE user_id = ?", (user_id,)
             ).fetchone():
                 _start(db, user_id, _user_day(db, user_id, now))
-            if _credit(db, user_id, r, now):
+            if _credit(db, user_id, r, now, (), self._random) is not None:
                 given.append((user_id, r))
         return given
 
@@ -620,16 +658,34 @@ class Gifts:
         if is_open:
             if giving:
                 _give(db, user_id, today)
+                self.title_ticket(db, user_id, today)
             elif _due(db, user_id, today):
                 return None
         row = db.execute(
             "SELECT draws, reset_cards, since_rare FROM gift_balances WHERE user_id = ?",
             (user_id,),
         ).fetchone()
-        tickets = db.execute(
+        tickets = list(db.execute(
             "SELECT kind, count FROM gift_tickets WHERE user_id = ? AND count > 0 ORDER BY kind",
             (user_id,),
-        ).fetchall()
+        ).fetchall())
+        # 叶月券：她的好感满了就在仓库里，永远不会被消耗，也不进抽奖的池子（GLOSSARY.md「叶月券」）。
+        if is_open and "hazuki" in self._characters:
+            hers = db.execute(
+                "SELECT value FROM affinities WHERE user_id = ? AND character_id = 'hazuki'",
+                (user_id,),
+            ).fetchone()
+            if hers is not None and hers[0] >= HIGHEST:
+                if giving:
+                    db.execute(
+                        "INSERT OR IGNORE INTO hazuki_unlocked (user_id, unlocked_at)"
+                        " VALUES (?, ?)",
+                        (user_id, now.isoformat()),
+                    )
+            if db.execute(
+                "SELECT 1 FROM hazuki_unlocked WHERE user_id = ?", (user_id,)
+            ).fetchone():
+                tickets.append(("hazuki", 1))
         held = dict(
             db.execute(
                 "SELECT gift_id, count FROM gift_backpacks WHERE user_id = ? AND count > 0",
@@ -781,22 +837,44 @@ def _noticed(db: sqlite3.Connection, is_open: bool) -> bool:
     return row is not None and bool(row[0]) == is_open
 
 
-def _credit(db: sqlite3.Connection, user_id: str, reward: Reward, now: datetime) -> bool:
+def _credit(
+    db: sqlite3.Connection,
+    user_id: str,
+    reward: Reward,
+    now: datetime,
+    kinds: Sequence[str] = (),
+    random: Random | None = None,
+) -> list[str] | None:
     """Give the user, who has draw chances, `reward` `now` unless given it before by its key,
-    through `db`: whether given now."""
+    through `db`: the tickets it came with, by kind, or None if it was given before. A ticket
+    no kind of which the user can use now is given as a draw chance instead."""
     new = db.execute(
         "INSERT INTO gift_rewards"
         " (user_id, key, draws, reset_cards, rewarded_at) VALUES (?, ?, ?, ?, ?)"
         " ON CONFLICT (user_id, key) DO NOTHING",
         (user_id, reward.key, reward.draws, reward.reset_cards, now.isoformat()),
     ).rowcount
-    if new:
+    if not new:
+        return None
+    draws = reward.draws
+    tickets: list[str] = []
+    for _ in range(reward.tickets):
+        if not kinds:
+            draws += 1
+            continue
+        kind = kinds[random(len(kinds))] if random is not None else kinds[0]
         db.execute(
-            "UPDATE gift_balances SET draws = draws + ?,"
-            " reset_cards = reset_cards + ? WHERE user_id = ?",
-            (reward.draws, reward.reset_cards, user_id),
+            "INSERT INTO gift_tickets (user_id, kind, count) VALUES (?, ?, 1)"
+            " ON CONFLICT (user_id, kind) DO UPDATE SET count = count + 1",
+            (user_id, kind),
         )
-    return bool(new)
+        tickets.append(kind)
+    db.execute(
+        "UPDATE gift_balances SET draws = draws + ?,"
+        " reset_cards = reset_cards + ? WHERE user_id = ?",
+        (draws, reward.reset_cards, user_id),
+    )
+    return tickets
 
 
 def _last_rewarded(db: sqlite3.Connection, user_id: str) -> datetime | None:

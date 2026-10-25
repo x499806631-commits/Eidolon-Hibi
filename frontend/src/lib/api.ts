@@ -163,7 +163,14 @@ export async function getPhoto(id: string): Promise<PhotoStatus> {
 
 /** The kinds of conversation event (GLOSSARY.md「对话事件」): she hung up on the user; the user
  * gave her a gift; she ended the conversation, which can then only be read (GLOSSARY.md「已结束的对话」). */
-export type EventKind = "hung_up" | "gift" | "ended" | "missed_call" | "keepsake" | "outing";
+export type EventKind =
+  | "hung_up"
+  | "gift"
+  | "ended"
+  | "missed_call"
+  | "keepsake"
+  | "outing"
+  | "ticket";
 
 /** Something that happened in a conversation that is not a turn, recorded among its messages. */
 export type ConversationEvent = {

@@ -15,9 +15,11 @@ import { copy } from "@/i18n";
 import type { Character } from "@/lib/api";
 import { toFailure, type Failure } from "@/lib/failure";
 import type { GiftInfo } from "@/lib/gifts";
+import { DATE_SPOTS } from "@/lib/cityMap";
 import { readOutfitList, type OutfitCard } from "@/lib/standOutfit";
 import {
   DATE_IDEAS,
+  getAffinityValues,
   dayAhead,
   MAX_DAYS_AHEAD,
   redeemDate,
@@ -32,6 +34,8 @@ import { cn } from "@/lib/utils";
 import { TicketTile } from "./Tickets";
 
 const t = copy.gifts.tickets;
+const HOME_SPOT = "producer_home";
+
 
 /** 用完以后的样子：说了什么，和去哪看。 */
 export type TicketDone = { note: string; go: { label: string; href: string } | null };
@@ -79,6 +83,22 @@ export function TicketDialog({
   const [failure, setFailure] = useState<Failure | null>(null);
   const [done, setDone] = useState<TicketDone | null>(null);
   const her = characters.find((c) => c.id === herId) ?? characters[0];
+  // 地图上可以约的地方：走街、散步在前，其余用地图上的名字；
+  // 制作人的家要她的好感满 100 才能选。
+  const [affinity, setAffinity] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (kind !== "date") return;
+    getAffinityValues().then(setAffinity, () => {});
+  }, [kind]);
+  const homeReady = (affinity[herId] ?? 0) >= 100;
+  const IDEAS = [
+    { label: t.ideas.shopping, disabled: false },
+    { label: t.ideas.park, disabled: false },
+    ...DATE_SPOTS.filter((spot) => spot !== "shopping" && spot !== "park").map((spot) => ({
+      label: copy.map.places[spot],
+      disabled: spot === HOME_SPOT && !homeReady,
+    })),
+  ];
 
   // 换一种券（或在地图上换一处）打开时从头来。
   const opening = kind === null ? null : `${kind}|${idea ?? ""}|${herFirst ?? ""}`;
@@ -163,14 +183,17 @@ export function TicketDialog({
             <>
               <Labeled label={t.what}>
                 <div className="flex flex-wrap gap-2">
-                  {DATE_IDEAS.map((idea) => (
+                  {IDEAS.map(({ label, disabled }) => (
                     <Button
-                      key={idea}
+                      key={label}
                       size="sm"
-                      variant={what === idea ? "secondary" : "outline"}
-                      onClick={() => setWhat(idea)}
+                      variant={what === label ? "secondary" : "outline"}
+                      disabled={disabled}
+                      className={disabled ? "text-muted-foreground/60" : undefined}
+                      title={disabled ? t.homeLocked : undefined}
+                      onClick={() => setWhat(label)}
                     >
-                      {idea}
+                      {label}
                     </Button>
                   ))}
                 </div>

@@ -2,39 +2,32 @@
 
 import NextLink from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 
 import { opensNewTab, useDirectory } from "@/components/conversations/ConversationDirectory";
 import { Button } from "@/components/ui/button";
 import { copy } from "@/i18n";
 import type { Account } from "@/lib/api";
 import { hasUnseen } from "@/lib/conversationList";
-import { unreadDiary } from "@/lib/diary";
-import { unseenKeepsakes } from "@/lib/keepsakes";
-import { unreadLetters } from "@/lib/letters";
 import { currentNavItem, FIRST_LEVEL, isTyping, NAV_ITEMS, navDestination, type NavItem } from "@/lib/navShell";
 import { REPOSITORY_URL } from "@/lib/repository";
 import { cn } from "@/lib/utils";
 import {
   CalendarIcon,
   ConversationsIcon,
-  DiaryIcon,
   GiftIcon,
-  KeepsakesIcon,
   GitHubIcon,
   HomeIcon,
-  LettersIcon,
+  MapIcon,
   SettingsIcon,
 } from "@/theme/icons";
 
 const ICONS: Record<NavItem, typeof SettingsIcon> = {
-  home: HomeIcon,
   conversations: ConversationsIcon,
   gifts: GiftIcon,
   calendar: CalendarIcon,
-  letters: LettersIcon,
-  diary: DiaryIcon,
-  keepsakes: KeepsakesIcon,
+  map: MapIcon,
+  home: HomeIcon,
   settings: SettingsIcon,
 };
 
@@ -42,13 +35,10 @@ const ICONS: Record<NavItem, typeof SettingsIcon> = {
 const DOTTED: Partial<Record<NavItem, string>> = {
   conversations: copy.nav.conversationsUnseen,
   gifts: copy.nav.giftsRewarded,
-  letters: copy.nav.lettersUnread,
-  diary: copy.nav.diaryUnread,
-  keepsakes: copy.nav.keepsakesUnseen,
 };
 
 /**
- * 导航栏（电脑）：最左一条 72px，右边一条细线，不能收起；家、对话、礼物、日历、信箱、日记、纪念品、设置从上往下，GitHub 仓库链接在最底下
+ * 导航栏（电脑）：最左一条 72px，右边一条细线，不能收起；对话、礼物、日历、地图、家、设置从上往下，GitHub 仓库链接在最底下
  * （DESIGN.md「Layout」）。窄屏由 CSS 藏起来，换成 dock。通话层只盖住它右边，展开时它照样能点（见 NavLinks）。
  */
 export function NavRail() {
@@ -97,30 +87,24 @@ export function NavDock({ isInert }: { isInert: boolean }) {
  * 导航的每一项：图标在上、字在下；当前项（按网址，外壳的去处规则）图标铺中性的 bg-muted 圆角底、字 foreground 加 medium，
  * 标 `aria-current="page"`。点别的项去那一项的第一级；在二级页面上（她的对话页）再点当前项回到第一级，已在第一级时不动。
  * 通话层展开着（只有电脑上点得到，手机上它盖住 dock）时先收起，结束卡就放下，通话照常，去处顶上是通话条。
- * 对话列表里有一行有没看过的搭话（正开着的那段对话除外）时，「对话」图标右上角一个前景色的小点，和公告铃铛上的一样；
- * 有没读过的信时，「信箱」图标上也是这样一个点；有能读又没读过的日记时，「日记」图标上也是；有新收到的纪念品时，「纪念品」上也是。
+ * 对话列表里有一行有没看过的搭话（正开着的那段对话除外）时，「对话」图标右上角一个前景色的小点，和公告铃铛上的一样。
+ * 信箱、日记、纪念品不进导航：它们在家里点对应的东西进去。
  * 有新到的抽奖次数（lib/rewards）时「礼物」上同样一个点，礼物页在眼前时不出。
  */
 function NavLinks({ className }: { className: string }) {
   const pathname = usePathname();
-  const { guard, held, characters, latest, preferences, onScreen, account, newRewards } = useDirectory();
+  const { guard, held, characters, latest, preferences, onScreen, newRewards } = useDirectory();
   const current = currentNavItem(pathname);
   const unseen = characters !== null && hasUnseen(characters, latest, { preferences, onScreen });
-  const unread = useSyncExternalStore(unreadLetters.subscribe, unreadLetters.snapshot, () => 0) > 0;
-  const unreadEntries = useSyncExternalStore(unreadDiary.subscribe, unreadDiary.snapshot, () => 0) > 0;
-  const unseenGifts = useSyncExternalStore(unseenKeepsakes.subscribe, unseenKeepsakes.snapshot, () => 0) > 0;
   const dots: Record<NavItem, boolean> = {
-    home: false,
     conversations: unseen,
     gifts: newRewards,
     calendar: false,
-    letters: unread,
-    diary: unreadEntries,
-    keepsakes: unseenGifts,
+    map: false,
+    home: false,
     settings: false,
   };
-  // 关掉了日记、来信的（GLOSSARY.md「玩法开关」）不显示那一项。
-  const shown = NAV_ITEMS.filter((item) => !hiddenBySwitch(item, account?.features));
+  const shown = NAV_ITEMS;
   return shown.map((item) => {
     const Icon = ICONS[item];
     const isCurrent = item === current;
@@ -162,9 +146,12 @@ function NavLinks({ className }: { className: string }) {
   });
 }
 
-/** 用户自己关掉了的玩法，导航里不显示它那一项（GLOSSARY.md「玩法开关」）。 */
-export function hiddenBySwitch(item: NavItem, features: Account["features"] | undefined): boolean {
-  return (item === "diary" || item === "letters" || item === "keepsakes") && features?.[item] === false;
+/** 用户自己关掉了的玩法，家里那件东西就不能点了（GLOSSARY.md「玩法开关」）。 */
+export function hiddenBySwitch(
+  item: "letters" | "diary" | "keepsakes",
+  features: Account["features"] | undefined,
+): boolean {
+  return features?.[item] === false;
 }
 
 /** 手机上在打字（焦点在输入框里），大致就是键盘弹起来了。失去焦点那一刻焦点还没落下，等它落下再看。 */

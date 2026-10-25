@@ -454,7 +454,8 @@ class Favors:
         return conversation.id, accepted
 
     async def ask_wake(
-        self, user_id: str, character_id: str, at: time, days: int, gift_ids: Sequence[str]
+        self, user_id: str, character_id: str, at: time, days: int, gift_ids: Sequence[str],
+        free: bool = False,
     ) -> str:
         """Ask her to wake the producer at `at`, `days` mornings on end from the next."""
         conversation = await self._open(user_id, character_id)
@@ -463,7 +464,7 @@ class Favors:
             raise CannotAsk("只能约早上四点到中午十二点之间")
         if not 1 <= days <= MAX_DAYS_AHEAD:
             raise CannotAsk("最多连续七天")
-        gifts = self._fitting("wake", gift_ids)
+        gifts: str = "" if free else self._fitting("wake", gift_ids)
         zone = await self._zone(user_id)
         now = self._clock().astimezone(zone)
         first = now.date() if now.time() < at else now.date() + timedelta(days=1)
@@ -506,7 +507,8 @@ class Favors:
         return conversation.id
 
     async def ask_make_up(
-        self, user_id: str, mediator_id: str, target_id: str, gift_ids: Sequence[str]
+        self, user_id: str, mediator_id: str, target_id: str, gift_ids: Sequence[str],
+        free: bool = False,
     ) -> str:
         """Ask one to make peace between the producer and another, taking her the gift."""
         if mediator_id == target_id:
@@ -520,7 +522,7 @@ class Favors:
             raise CannotAsk("你们之间没有闹别扭")
         if await self._db.read(_making_up, user_id, target_id):
             raise CannotAsk("已经有人在帮你说情了")
-        gifts = self._fitting("make_up", gift_ids)
+        gifts: str = "" if free else self._fitting("make_up", gift_ids)
         target = self._characters[target_id]
         reaches = (
             status.cooling or status.tier == "cold" or self._random(DISTANT_ODDS) == 0

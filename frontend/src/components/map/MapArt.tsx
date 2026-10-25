@@ -454,8 +454,19 @@ const Shopping: Draw = ({ glow }) => (
   </g>
 );
 
+/** 制作人的家：一间小房子，门口一盏灯。 */
+const ProducerHome: Draw = ({ glow }) => (
+  <g>
+    <rect x={-34} y={-14} width={68} height={54} rx={4} fill={C.wall} stroke={C.ink} strokeWidth={2.5} />
+    <path d="M-42 -14 h84 l-10 20 h-64 z" fill={C.roofBlue} stroke={C.ink} strokeWidth={2} strokeLinejoin="round" />
+    <rect x={-12} y={12} width={24} height={28} rx={2} fill={C.ink} opacity={0.75} />
+    <rect x={20} y={6} width={14} height={14} rx={2} fill={glow} stroke={C.ink} strokeWidth={1.5} />
+  </g>
+);
+
 const PLACES: [Place, Draw][] = [
   ["home", Home],
+  ["producer_home", ProducerHome],
   ["school", School],
   ["zoo", Zoo],
   ["asakusa", Asakusa],

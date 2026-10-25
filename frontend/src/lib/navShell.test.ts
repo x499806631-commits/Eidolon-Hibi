@@ -104,14 +104,18 @@ describe("导航栏和 dock 的当前项", () => {
     ["/settings/own-keys", "settings"],
     ["/gifts?to=mano", "gifts"],
     ["/calendar", "calendar"],
-    ["/letters", "letters"],
-    ["/diary", "diary"],
+    ["/home", "home"],
+    ["/home/map", "map"],
   ] as const)("%s 的当前项是 %s", (href, item) => {
     expect(currentNavItem(href)).toBe(item);
   });
 
   it("外壳外面没有当前项", () => {
     expect(currentNavItem("/admin")).toBeNull();
+  });
+
+  it("信箱、日记、纪念品从家里点进去，导航里没有它们那一项", () => {
+    for (const href of ["/letters", "/diary", "/keepsakes"]) expect(currentNavItem(href), href).toBeNull();
   });
 });
 

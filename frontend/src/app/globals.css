@@ -146,6 +146,11 @@
   --color-her-call-shade: color-mix(in oklch, var(--her-call-deep) 85%, black);
   /* 固定色，定义在下面的 :root 里，都有对比度测试。 */
   --color-hangup: var(--hangup);
+  --color-sticky-1: var(--sticky-1);
+  --color-sticky-2: var(--sticky-2);
+  --color-sticky-3: var(--sticky-3);
+  --color-sticky-4: var(--sticky-4);
+  --color-sticky-5: var(--sticky-5);
   --color-saturday: var(--saturday);
   --color-sunday: var(--sunday);
   --color-warning: var(--warning);
@@ -282,6 +287,12 @@
   /* 新增：日历页上周六、周日的日期（日本月历的习惯：周六蓝、周日红），在页面底和 muted 底上都 ≥ 4.5。 */
   --saturday: light-dark(#2457c5, #7aa7ff);
   --sunday: light-dark(#c8283c, #f87171);
+  /* 新增：冰箱上便签的纸色（GLOSSARY.md「冰箱」），浅色是彩纸、深色压暗一档；字用 foreground。 */
+  --sticky-1: light-dark(#f7df8b, oklch(0.36 0.06 90));
+  --sticky-2: light-dark(#bfe0f0, oklch(0.36 0.05 230));
+  --sticky-3: light-dark(#f3c0bd, oklch(0.38 0.06 25));
+  --sticky-4: light-dark(#cfe4bd, oklch(0.36 0.05 140));
+  --sticky-5: light-dark(#d8cdf1, oklch(0.37 0.05 300));
   /* 新增：挂断键（DESIGN.md hang-up-red），就是 --destructive。 */
   --hangup: var(--destructive);
   /* 新增：制作人气泡的事务所深蓝墨水和上面的字（producer-ink、producer-ink-night）。 */

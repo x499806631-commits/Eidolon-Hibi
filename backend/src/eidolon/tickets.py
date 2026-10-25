@@ -27,6 +27,16 @@ from eidolon.features import Switches
 
 TicketKind = Literal["liked_gift", "letter", "diary_key", "photo", "date", "favor"]
 TICKET_KINDS: tuple[TicketKind, ...] = get_args(TicketKind)
+
+TICKET_NAMES: dict[str, str] = {
+    "liked_gift": "喜欢的礼物券",
+    "letter": "来信券",
+    "diary_key": "日记钥匙",
+    "photo": "拍照券",
+    "date": "邀约券",
+    "favor": "拜托券",
+}
+"""How each kind of ticket is named when the browser or she speaks of it."""
 WEIGHTS: dict[TicketKind, int] = {"favor": 2}
 """How many times as often as another a kind is drawn, if not once."""
 

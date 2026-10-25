@@ -43,6 +43,12 @@ from eidolon.characters import Character, load_characters
 from eidolon.gift_catalog import Gift, check_liked_gifts, gifts_path, load_gift_catalog
 from eidolon.gifts import Gifts
 from eidolon.happenings import Happenings
+from eidolon.engine import (
+    UNLOCK_RULES,
+    WANTS_TO_BRING_TICKETS,
+    WANTS_TO_SAY_UNLOCKED,
+    ticket_delivery_rules,
+)
 from eidolon.hot_words import hot_words
 from eidolon.housekeeping import keep_tidy
 from eidolon.loop_lag import watch_the_loop
@@ -498,6 +504,36 @@ def build(
         happenings, special_days, weather, promises, config.promise_judge(), web,
         config.search_judge(), experiences, schedules=schedules, features=features,
     )
+    async def deliver_tickets(user_id: str, kinds: list[str], about: str | None) -> None:
+        """叶月把每日任务换来的券送上门（GLOSSARY.md「叶月券」）：不看她有没有对话、不看搭话开关。"""
+        lease = config.lease()
+        try:
+            await engine.hazuki_says(
+                user_id,
+                ticket_delivery_rules(kinds, about, characters),
+                WANTS_TO_BRING_TICKETS,
+                lease.keys.chat_llm,
+                fallback="这是今天换来的券，收好了哦～",
+            )
+            await engine.hazuki_card(user_id, kinds)
+        finally:
+            lease.release()
+
+    engine.on_tickets_rewarded(deliver_tickets)
+
+    async def announce_unlock(user_id: str) -> None:
+        """第一次满 100 时她主动来说一声（GLOSSARY.md「叶月券」）。"""
+        lease = config.lease()
+        try:
+            await engine.hazuki_says(
+                user_id, UNLOCK_RULES, WANTS_TO_SAY_UNLOCKED, lease.keys.chat_llm,
+                fallback="制作人这段时间辛苦了，以后有事就直接找我吧～",
+            )
+        finally:
+            lease.release()
+
+    engine.on_hazuki_unlocked(announce_unlock)
+    happenings.on_hazuki_unlocked(announce_unlock)
     own_keys = OwnKeys(
         own_llm_service, config, activity, speech, exempting=lambda: config.exempting_keys,
         image_service=own_images,

@@ -1,58 +1,49 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 
-import { AnnouncementBody } from "@/components/app/AnnouncementBody";
-import { Badge } from "@/components/ui/badge";
+import { MarkedAvatar } from "@/components/app/MarkedAvatar";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { Separator } from "@/components/ui/separator";
-import { copy } from "@/i18n";
-import {
-  keepReadUpTo,
-  listAnnouncements,
-  newestPublished,
-  readUpTo,
-  unread,
-  type Announcement,
-} from "@/lib/announcements";
+import { useDirectory } from "@/components/conversations/ConversationDirectory";
+import { listNotices, noticeHref, readNotice, type Notice } from "@/lib/notices";
 import { AnnouncementsBellIcon } from "@/theme/icons";
 
-const t = copy.conversationList;
+const NOTICES = {
+  bell: "通知",
+  title: "通知",
+  note: "来信和日记，点一条就去看。",
+  letter: "给你写了一封信",
+  diary: "写了一篇日记",
+  none: "还没有新通知",
+  close: "关闭",
+};
+const t = NOTICES;
 
 /**
- * 对话列表页首的铃铛和它打开的公告弹窗（GLOSSARY.md「公告」「未读公告」，DESIGN.md「Conversation list」）。
- * 有未读时铃铛右上角一个小圆点。弹窗列出最近的公告，置顶的那条在最上面，其余最新的在上面；「关闭」、Esc、点外面只收起，「已读」把列表里的
- * 都记成读过（只记在这台设备上，按用户分开）再收起。列表载入时拉一次，切回这个标签页时再拉一次；拉不到就保持上一次的。
- * 弹窗开着时列表定在打开那一刻（期间拉到的新公告等收起之后才算），「已读」也就不会记上打开之后才发布的。
- * `userId` 还在载入时为 null，这时不知道读过什么，不显示点。
+ * 对话列表页首的铃铛和它打开的通知弹窗（GLOSSARY.md「通知」）：没看过的来信和日记，
+ * 按时间最新在前混排，每条一个偶像。有未读时铃铛右上角一个小红点；点一条就把它记成
+ * 读过，然后跳到信箱或日记那一页。列表载入时拉一次，切回这个标签页时再拉一次；
+ * 拉不到就保持上一次的。
  */
 export function Announcements({ userId }: { userId: string | null }) {
-  // 最近一次拉到的；一次都没拉到时为 null，`loadFailed` 说明是还在拉还是拉不到。
-  const [announcements, setAnnouncements] = useState<Announcement[] | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const { characters } = useDirectory();
+  const router = useRouter();
+  const [notices, setNotices] = useState<Notice[] | null>(null);
   const [isOpen, setOpen] = useState(false);
-  // 打开那一刻的列表；打开时还没拉到的话，等第一次拉到的。
-  const [opened, setOpened] = useState<Announcement[] | null>(null);
-  const popup = useRef<HTMLDivElement>(null);
-  const shown = isOpen ? (opened ?? announcements) : announcements;
-  // 每次渲染现读：点「已读」记下之后收起弹窗，这次渲染就读到新的。
-  const readAt = userId ? readUpTo(userId) : null;
-  const unreadIn = (list: Announcement[] | null) => (userId && list ? unread(list, readAt) : new Set<string>());
-  const hasUnread = unreadIn(announcements).size > 0;
-  const unreadShown = unreadIn(shown);
+  const [going, setGoing] = useState(false);
+  const hasUnread = Boolean(userId && notices && notices.length > 0);
+  const here = (id: string) => characters?.find((c) => c.id === id);
 
   useEffect(() => {
+    if (!userId) return;
     let cancelled = false;
     const load = () =>
-      listAnnouncements().then(
-        (all) => {
-          if (cancelled) return;
-          setAnnouncements(all);
-          setLoadFailed(false);
-        },
-        () => !cancelled && setLoadFailed(true), // 公告不是要紧的事，不报错，保持上一次的
+      listNotices().then(
+        (all) => !cancelled && setNotices(all),
+        () => {}, // 通知不是要紧的事，拉不到就保持上一次的
       );
     const onVisible = () => {
       if (document.visibilityState === "visible") load();
@@ -63,84 +54,84 @@ export function Announcements({ userId }: { userId: string | null }) {
       cancelled = true;
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, []);
+  }, [userId]);
 
-  const openChange = (open: boolean) => {
-    if (open) setOpened(announcements);
-    setOpen(open);
-  };
-
-  const markRead = () => {
-    const upTo = shown && newestPublished(shown);
-    if (userId && upTo) keepReadUpTo(userId, upTo);
-    setOpen(false);
+  const open = (notice: Notice) => {
+    setGoing(true);
+    void readNotice(notice).finally(() => {
+      setNotices((all) => (all ? all.filter((n) => n !== notice) : all));
+      router.push(noticeHref(notice));
+      setOpen(false);
+      setGoing(false);
+    });
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={openChange}>
+    <Dialog open={isOpen} onOpenChange={setOpen}>
       <DialogTrigger
         render={
           <Button
+            type="button"
             variant="ghost"
-            size="icon-lg"
-            aria-label={hasUnread ? t.announcementsUnread : t.announcements}
-            className="relative"
+            size="icon"
+            aria-label={t.bell}
+            className="relative text-muted-foreground"
           />
         }
       >
-        <AnnouncementsBellIcon />
-        {hasUnread && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-foreground" />}
+        <AnnouncementsBellIcon className="size-4" />
+        {hasUnread && (
+          <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-destructive" />
+        )}
       </DialogTrigger>
-      {/* 矮屏上整个弹窗不超出视口，挤的是列表，底栏的两个键始终看得见。
-          打开时聚焦弹窗本身：默认聚焦第一个可聚焦的元素，正文里有链接时列表会滚到链接那里，不停在最新一条上（#141）。 */}
-      <DialogContent
-        ref={popup}
-        initialFocus={popup}
-        showCloseButton={false}
-        className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-md"
-      >
+      <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{t.announcements}</DialogTitle>
+          <DialogTitle>{t.title}</DialogTitle>
+          <DialogDescription>{t.note}</DialogDescription>
         </DialogHeader>
-        {shown && shown.length > 0 ? (
-          <ul className="-mx-4 max-h-[70dvh] min-h-0 overflow-y-auto px-4">
-            {shown.map((a, i) => (
-              <li key={a.id}>
-                {i > 0 && <Separator className="my-4" />}
-                <p className="mb-2 flex items-center gap-2 text-meta text-muted-foreground tabular-nums">
-                  {publishedOn(a.published_at)}
-                  {a.pinned && <Badge variant="outline">{t.pinnedAnnouncement}</Badge>}
-                  {unreadShown.has(a.id) && <Badge variant="secondary">{t.unreadAnnouncement}</Badge>}
-                </p>
-                <AnnouncementBody body={a.body} />
-              </li>
-            ))}
+        {notices && notices.length > 0 ? (
+          <ul className="flex max-h-[60dvh] flex-col divide-y overflow-y-auto">
+            {notices.map((notice) => {
+              const her = here(notice.character_id);
+              return (
+                <li key={`${notice.kind}-${notice.id}`}>
+                  <button
+                    type="button"
+                    disabled={going}
+                    onClick={() => open(notice)}
+                    className="flex w-full items-center gap-3 py-2.5 text-left hover:bg-accent/40 disabled:opacity-60"
+                  >
+                    <MarkedAvatar
+                      name={her?.name ?? notice.character_id}
+                      src={her?.avatar_url ?? undefined}
+                      size="sm"
+                    />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate text-sm font-medium">
+                        {her?.name ?? notice.character_id}
+                      </span>
+                      <span className="truncate text-meta text-muted-foreground">
+                        {notice.kind === "letter" ? t.letter : t.diary}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>
-                {shown ? t.noAnnouncements : loadFailed ? t.announcementsLoadFailed : t.announcementsLoading}
-              </EmptyTitle>
+              <EmptyTitle>{t.none}</EmptyTitle>
             </EmptyHeader>
           </Empty>
         )}
-        {/* 两种屏宽都是右对齐的一行，不像默认那样在窄屏竖着排。 */}
-        <DialogFooter className="flex-row justify-end">
-          <Button variant="ghost" onClick={() => setOpen(false)}>
-            {copy.common.close}
-          </Button>
-          <Button disabled={unreadShown.size === 0} onClick={markRead}>
-            {t.markAnnouncementsRead}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+            {t.close}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
-}
-
-/** 发布的那一天，按这台设备的时区，和对话列表更早的日期写法一样。 */
-function publishedOn(at: string): string {
-  const day = new Date(at);
-  return t.fullDate(String(day.getFullYear()), String(day.getMonth() + 1), String(day.getDate()));
 }

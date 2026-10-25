@@ -33,6 +33,8 @@ type Props = {
    * 是不是一直在戳她。不给就点不到，同原来一样。
    */
   onTouch?: (part: TouchPart, pestered: boolean) => void;
+  /** 跟 `onTouch` 一起的时候，胸口那一处也算（只有去她家时开）。 */
+  onTouchChest?: boolean;
 };
 
 /**
@@ -53,6 +55,7 @@ export function Stand({
   maxPixelRatio,
   isStill = false,
   onTouch,
+  onTouchChest,
 }: Props) {
   const taps = useRef<number[]>([]);
   // 按衣装的值而不是数组来载入：角色列表或衣装清单重新拉取时，同样的衣装不会让立绘重新载入。
@@ -140,9 +143,12 @@ export function Stand({
   const shown = phase === "shown";
   // 画布铺满外框。到了之后 0.3 秒淡入（spec「通话层」）；手机上同时从下方 12% 处升起，
   // 曲线和时长与通话层的滑动一样（410ms、ease-call）。
+  const chest = Boolean(onTouchChest);
   const partAt = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    return engine.current?.touchedAt(e.clientX - rect.left, e.clientY - rect.top) ?? null;
+    return (
+      engine.current?.touchedAt(e.clientX - rect.left, e.clientY - rect.top, chest) ?? null
+    );
   };
   return (
     <canvas

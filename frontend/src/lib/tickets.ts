@@ -5,12 +5,25 @@ import { api, json } from "@/lib/api";
 import type { DiaryEntry } from "@/lib/diary";
 
 /** 指定礼物、来信、日记钥匙、拍照、邀约、拜托（拜托券在拜托的框里用，见 `lib/favors`）。 */
-export type TicketKind = "liked_gift" | "letter" | "diary_key" | "photo" | "date" | "favor";
+export type TicketKind =
+  | "liked_gift"
+  | "letter"
+  | "diary_key"
+  | "photo"
+  | "date"
+  | "favor"
+  /** 叶月券：她的好感满了才出现，永远不会被消耗（GLOSSARY.md「叶月券」）。 */
+  | "hazuki";
 
 export const TICKET_KINDS: readonly TicketKind[] = ["liked_gift", "letter", "diary_key", "photo", "date", "favor"];
 
 /** 持有的一种券和张数。 */
-export type HeldTicket = { kind: TicketKind; count: number };
+export type HeldTicket = {
+  kind: TicketKind;
+  count: number;
+  /** 不会被消耗的那种（叶月券）：换不了东西，只是提醒你找她本人。 */
+  permanent?: boolean;
+};
 
 /** 拍照券想要的衣服：衣装库里的一套（卡名、私服还是演出服）、自己描述的，或者都不给、让她挑。 */
 export type PhotoWish =
@@ -67,4 +80,10 @@ export function dayAhead(now: Date, ahead: number, timeZone: string): string {
     .map(Number);
   const day = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + ahead));
   return day.toISOString().slice(0, 10);
+}
+
+/** 每位她的好感度数值：制作人的家要满 100 才能选。 */
+export async function getAffinityValues(): Promise<Record<string, number>> {
+  const body = await json<{ values: Record<string, number> }>(await api("/api/affinity"));
+  return body.values;
 }

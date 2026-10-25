@@ -44,16 +44,20 @@ async def state(client: httpx.AsyncClient) -> dict:
     return res.json()
 
 
-def task(id: str, progress: int, goal: int) -> dict:
-    return {"id": id, "done": progress >= goal, "progress": progress, "goal": goal, "draws": 1}
+def task(id: str, progress: float, goal: float, draws: int = 1, tickets: int = 0) -> dict:
+    return {
+        "id": id, "done": progress >= goal, "progress": progress, "goal": goal,
+        "draws": draws, "tickets": tickets,
+    }
 
 
-def tasks(turns: int = 0, gifts: int = 0) -> list[dict]:
-    """The three, as far as `turns` turns and `gifts` gifts take them."""
+def tasks(turns: int = 0, gifts: int = 0, warm: float = 0.0) -> list[dict]:
+    """The four, as far as `turns` turns, `gifts` gifts and `warm` warmth take them."""
     return [
         task("one_turn", min(turns, 1), 1),
         task("one_gift", min(gifts, 1), 1),
         task("ten_turns", min(turns, 10), 10),
+        task("warm_day", min(warm, 6), 6, draws=0, tickets=1),
     ]
 
 

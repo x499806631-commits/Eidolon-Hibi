@@ -582,6 +582,10 @@ class TripPhotos:
         if await self._affinities.too_cold(user_id, character_id):
             raise DateTaken("她现在对你很冷淡，不想和你约会")
         spot = spot_of(what)
+        if spot == "producer_home":
+            # 上门的约会要好感满才能约（GLOSSARY.md「约会」）。
+            if await self._affinities.value(user_id, character_id) < 100.0:
+                raise DateTaken("她的好感还没满，还不能去你家")
         if spot is not None and await self._dates.spot_taken(user_id, character_id, day, spot):
             raise DateTaken("那天那个地方已经约了别人")
         # 当面去赴约（GLOSSARY.md「约会」）：约好的时间一到，她来说已经在那里等着了

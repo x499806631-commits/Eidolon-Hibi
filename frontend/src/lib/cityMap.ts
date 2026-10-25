@@ -18,7 +18,8 @@ export type DateSpot =
   | "cinema"
   | "cafe"
   | "park"
-  | "shopping";
+  | "shopping"
+  | "producer_home";
 
 export type Place = EverydayPlace | DateSpot;
 
@@ -33,6 +34,7 @@ export const DATE_SPOTS: readonly DateSpot[] = [
   "cafe",
   "park",
   "shopping",
+  "producer_home",
 ];
 
 /** 一位偶像现在在哪：地图上的一处，和她行程里的这一段（同对话页页首那一行）。 */
@@ -76,6 +78,7 @@ export const PLACE_AT: Record<Place, [number, number]> = {
   sea: [0.9, 0.9],
   town: [0.38, 0.3],
   away: [0.09, 0.86],
+  producer_home: [0.365, 0.8],
 };
 
 const PER_ROW = 4;

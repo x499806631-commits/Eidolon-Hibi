@@ -70,6 +70,10 @@ from eidolon.keepsakes_api import add_keepsake_routes
 from eidolon.trip_photos_api import add_trip_photo_routes
 from eidolon.tickets_api import add_ticket_routes
 from eidolon.favors_api import add_favor_routes
+from eidolon.hazuki_api import add_hazuki_routes
+from eidolon.affinity_api import add_affinity_routes
+from eidolon.listen_api import add_listen_routes
+from eidolon.speech_api import add_speech_routes
 from eidolon.read_aloud_api import add_read_aloud_routes
 from eidolon.home_api import add_home_routes
 from eidolon.badges_api import add_badge_routes
@@ -440,6 +444,10 @@ def create_app(backend: Backend) -> FastAPI:
     add_trip_photo_routes(app, backend)
     add_ticket_routes(app, backend)
     add_favor_routes(app, backend)
+    add_hazuki_routes(app, backend)
+    add_speech_routes(app, backend)
+    add_listen_routes(app, backend)
+    add_affinity_routes(app, backend)
     add_read_aloud_routes(app, backend)
     add_home_routes(app, backend)
     add_map_routes(app, backend)

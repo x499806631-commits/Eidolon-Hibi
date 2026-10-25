@@ -171,26 +171,26 @@ async def test_a_gift_at_the_door_is_held_too(make_client: ClientFactory, settin
     assert scenes(talk.database) == [("close", 0, False)]
 
 
-ADULT = Heart(
-    age=19,
+WITH_ROMANCE = Heart(
     romance={"intimate_female": "承认喜欢。", "intimate_male": "承认喜欢他。", "close_female": "心动。"},
     scenes={"close": "嘴硬地开口。", "intimate": "小声告白。"},
 )
-MINOR = Heart(age=17, scenes={"intimate": "说制作人很重要。"})
+WITHOUT_ROMANCE = Heart(scenes={"intimate": "说制作人很重要。"})
 
 
-def test_at_intimates_door_an_adult_may_tell_her_love_a_minor_never():
-    adult = scene_prompt(Scene("intimate", 0), ADULT, female_producer=True)
-    minor = scene_prompt(Scene("intimate", 0), MINOR, female_producer=True)
+def test_at_intimates_door_a_heart_with_romance_tells_it_and_one_without_keeps_her_words():
+    with_romance = scene_prompt(Scene("intimate", 0), WITH_ROMANCE, female_producer=True)
+    without = scene_prompt(Scene("intimate", 0), WITHOUT_ROMANCE, female_producer=True)
     unknown = scene_prompt(Scene("intimate", 0), None, female_producer=False)
-    adult_close = scene_prompt(Scene("close", 2), ADULT, female_producer=True)
+    at_close = scene_prompt(Scene("close", 2), WITH_ROMANCE, female_producer=True)
 
-    assert "想把这份心意告诉制作人" in adult and "承认喜欢。" in adult and "小声告白。" in adult
-    assert "不是恋爱" not in adult
-    assert "可以完全信赖的人" in minor and "不是恋爱" in minor and "说制作人很重要。" in minor
-    assert "不是恋爱" in unknown  # without her age, never romance
-    assert "可以说真心话" in adult_close and "第 3 轮" in adult_close and "嘴硬地开口。" in adult_close
-    assert "不是恋爱" not in adult_close  # as her tier says
+    assert "想把这份心意告诉制作人" in with_romance
+    assert "承认喜欢。" in with_romance and "小声告白。" in with_romance
+    # 档案里没写这一档的恋爱，就只有她自己的那句话
+    assert "想把这份心意" in without and "承认喜欢。" not in without
+    assert "说制作人很重要。" in without
+    assert "承认喜欢。" not in unknown  # 没有档案，就没有恋爱写法
+    assert "可以说真心话" in at_close and "第 3 轮" in at_close and "嘴硬地开口。" in at_close
 
 
 async def test_a_door_already_behind_her_holds_nothing(

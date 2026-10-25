@@ -35,6 +35,7 @@ export const zh = {
     conversationsUnseen: "对话，有没看过的搭话",
     gifts: "礼物",
     calendar: "日历",
+    map: "地图",
     letters: "信箱",
     /** 「信箱」图标上有点时读屏读的名字。 */
     lettersUnread: "信箱，有没读过的信",
@@ -227,6 +228,7 @@ export const zh = {
       keepsake: (name: string) => `${name}送了你一件礼物`,
       /** 约会结束了（GLOSSARY.md「约会」）：下面是约会卡。 */
       outing: (name: string) => `和${name}的约会结束了`,
+      ticket: (name: string) => `${name}给你带来了券`,
     },
     /** 她结束了对话（GLOSSARY.md「已结束的对话」）时换掉输入栏的结束卡：那句话同对话事件（`events.ended`），不写原因；
      * 她在冷却中时换成 `cooling`，写上解除时刻。 */
@@ -803,8 +805,8 @@ export const zh = {
       within: (parent: string) => `跟着「${parent}」一起关着`,
       items: {
         scenes: { label: "重要的一幕", hint: "好感度走到「亲近」「亲密」门口时，先停下来和她好好聊一次。关掉后直接跨过去。" },
-        diary: { label: "偶像日记", hint: "她会把重要的日子写进日记。关掉后不再写，导航里也不显示日记。" },
-        letters: { label: "偶像来信", hint: "她会偶尔、在生日和节日给你写信。关掉后不再来信，导航里也不显示信箱。" },
+        diary: { label: "偶像日记", hint: "她会把重要的日子写进日记。关掉后不再写，家里书桌上的日记本也会收起来。" },
+        letters: { label: "偶像来信", hint: "她会偶尔、在生日和节日给你写信。关掉后不再来信，门口的红信箱也会收起来。" },
         schedules: { label: "行程", hint: "她每天有大概的安排，名字下面写着她在干嘛。作息和洗澡都在行程里，关掉会一起关。" },
         sleep: { label: "作息", hint: "她夜里会睡着，被吵醒时迷迷糊糊的。关掉后她随时都醒着。" },
         bath: { label: "洗澡", hint: "她睡前会洗澡，洗完才回消息，有时不接电话。关掉后随时都能接。" },
@@ -828,7 +830,7 @@ export const zh = {
         },
         keepsakes: {
           label: "回礼和纪念品",
-          hint: "她会在重要的时候送你东西，收进纪念品柜。关掉后不再送，导航里也不显示纪念品。",
+          hint: "她会在重要的时候送你东西，收进纪念品柜。关掉后不再送，家里的展览柜也会空着。",
         },
       },
     },
@@ -1325,7 +1327,7 @@ export const zh = {
           catalog: "目录",
           catalog_upstream: "按原厂价格估算",
           override: "后台设定",
-        } as Record<string, string>,
+                } as Record<string, string>,
       },
     },
     users: {
@@ -1962,6 +1964,51 @@ export const zh = {
     hideTranslation: "只看原文",
   },
   /** 制作人的家（GLOSSARY.md「制作人的家」）。 */
+  /** 页首那个「拜托她」的键（GLOSSARY.md「叶月的事务」）。 */
+  hazuki: {
+    panel: {
+      title: "叶月券",
+      description: "她的好感满了：这三样都直接找她，不用券，也不用礼物。",
+      rewarded: (draws: number, tickets: string[]) =>
+        `今天的奖励：${[draws ? `抽奖 ×${draws}` : "", ...tickets].filter(Boolean).join("、")}`,
+      errand: {
+        title: "替你做今天的每日任务",
+        note: "三件都做完，奖励照发；她会在自己的对话里吐槽你两句。",
+        ask: "拜托她",
+        done: "今天已经做完了",
+      },
+      wake: {
+        title: "叫她来叫你起床",
+        note: "从明天早上开始，连着几天在那个时间来找你。",
+        at: "几点",
+        days: "几天",
+        ask: "拜托她",
+      },
+      makeUp: {
+        title: "托她帮你和一位和好",
+        note: "她现在只会帮在闹别扭、或者正在冷却的那几位说和。",
+        who: "谁",
+        ask: "拜托她",
+        none: "现在没有闹别扭的人，用不上。",
+      },
+      wakeDone: (at: string, days: number) => `她会从明天起 ${days} 天在 ${at} 来叫你。`,
+      makeUpDone: (who: string) => `她答应去帮你和 ${who} 说和了。`,
+    },
+    errand: {
+      label: "拜托叶月做每日任务",
+      tip: "让叶月替你把今天的每日任务做完",
+      free: "她的好感满了，不用券，直接拜托她就行。",
+      done: "她今天已经替你把每日任务做完了。",
+      needTicket: (n: number) => `要用一张拜托券（还有 ${n} 张）；等她的好感满了就不用券了。`,
+      title: "拜托叶月",
+      description: "她会把今天的每日任务全做完，奖励照发，还会吐槽你两句。",
+      ask: "拜托她",
+      close: "好",
+      rewarded: (draws: number, tickets: string[]) =>
+        `今天的奖励：${[draws ? `抽奖 ×${draws}` : "", ...tickets].filter(Boolean).join("、")}`,
+    },
+  },
+
   home: {
     title: "家",
     loading: "正在回家",
@@ -1977,6 +2024,7 @@ export const zh = {
       phone: "手机",
       calendar: "挂历",
       drawer: "抽屉",
+      fridge: "冰箱",
       frame: "相框",
       window: "窗户",
     },
@@ -1991,9 +2039,10 @@ export const zh = {
       mailbox: "看看她们写来的信",
       diary: "翻开日记",
       shelf: "打开纪念品柜",
-      phone: "和她们聊天",
+      phone: "有没看过的消息时，打开那一句",
       calendar: "看看日子",
       drawer: "礼物和券都收在这里",
+      fridge: "看看她们留在冰箱上的便签",
       frame: "打开相册，换一张挂上",
       window: { open: "拉上窗帘", closed: "拉开窗帘" },
     },
@@ -2009,6 +2058,14 @@ export const zh = {
     hintSwipe: "左右划着看看，点屋里的东西",
     off: "这项玩法关着",
     weekdays: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
+    /** 冰箱上的便签（她们来家里玩过之后留下的）。 */
+    fridge: {
+      title: "冰箱上的便签",
+      description: "她们来家里玩过之后留下的，最新的五张。点一张看看她写了什么。",
+      empty: "冰箱上还没有便签。等她们来过，就会贴上来了。",
+      back: "回到冰箱",
+      noteLabel: (name: string) => `${name}留下的便签`,
+    },
     album: {
       title: "相册",
       description: "她们发来的照片。点一张挂到墙上。",
@@ -2040,6 +2097,11 @@ export const zh = {
     shoot: "拍",
     other: "其它…",
     otherPlaceholder: "写一个动作，比如：偷偷买了她刚才多看了两眼的钥匙扣",
+    talk: "直接说话就好",
+    listening: "正在听你说…",
+    stopListen: "关掉麦克风",
+    startListen: "打开麦克风",
+    keyboard: "改成打字",
     doIt: "做",
     placeholder: "和她说点什么",
     next: (stop: string) => `下一站：${stop}`,
@@ -2090,6 +2152,7 @@ export const zh = {
       cafe: "咖啡店",
       park: "公园",
       shopping: "商店街",
+      producer_home: "制作人的家",
     },
     /** 在地图上点一处约她时，先填好的一起做什么（不超过 30 个字）。 */
     ideas: {
@@ -2103,6 +2166,7 @@ export const zh = {
       cafe: "去咖啡店坐坐",
       park: "去公园散步",
       shopping: "一起逛商店街",
+      producer_home: "去制作人的家里坐坐",
     },
     /** 头像读屏读的：「真乃，在摄影棚：拍杂志」。 */
     idolLabel: (name: string, place: string, doing: string) => `${name}，在${place}：${doing}`,
@@ -2254,13 +2318,20 @@ export const zh = {
         photo: { name: "拍照券", note: "选一位偶像和一套衣服，她拍一张照片发给你。" },
         date: { name: "邀约券", note: "约她改天一起出去；那天结束后她会来找你聊，还会发照片。" },
         favor: { name: "拜托券", note: "拜托一位偶像做一件事，再交几件礼物当谢礼或材料。" },
+        hazuki: {
+          name: "叶月券",
+          note: "七草叶月的事务员工牌：好感满了以后，什么都能拜托她，而且永远不会被消耗。",
+        },
       },
       count: (n: number) => `×${n}`,
       /** 「×n」的读屏。 */
       label: (n: number) => `${n} 张`,
       use: "使用",
       toDiary: "去日记页",
+      openPanel: "打开",
       who: "选一位偶像",
+      ideas: { shopping: "逛街", park: "散步" },
+      homeLocked: "好感满了才能去制作人的家",
       outfit: "穿什么",
       outfitFree: "随她挑",
       outfitDescribe: "自己描述",
@@ -2270,7 +2341,7 @@ export const zh = {
       noOutfits: "读不到她的衣装库，可以随她挑或者自己描述。",
       loadingOutfits: "正在读取衣装库",
       what: "一起做什么",
-      whatPlaceholder: "也可以自己写，例如：去看烟花",
+      whatPlaceholder: "也可以自己写在地图上没有的地点与事件",
       when: "哪天",
       dayLabel: (ahead: number, month: number, day: number) =>
         `${ahead === 1 ? "明天" : ahead === 2 ? "后天" : `${ahead} 天后`}（${month}月${day}日）`,
@@ -2373,8 +2444,11 @@ export const zh = {
         one_turn: "和角色有一个回合",
         one_gift: "送出一件礼物",
         ten_turns: "和角色们一共有 10 个回合",
+        warm_day: "某一位偶像今天聊天可增加好感达到上限",
       } as Record<string, string>,
       reward: (draws: number) => `抽奖 ×${draws}`,
+      /** 这一条的奖励是一张随机券。 */
+      rewardTicket: "随机一张券",
       /** 三项都做完时整节收成的那一行。 */
       allDone: "每日任务都做完了",
       /** 没做完的一项旁边：回合任务去对话列表，送礼那项滚到我的礼物。 */

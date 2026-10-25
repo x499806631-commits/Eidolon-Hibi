@@ -165,6 +165,7 @@ from eidolon.reply_format import (
     format_reply,
 )
 from eidolon.retrieval import RECALL_STORY_TOOL, Retrieval, Retrieved
+from eidolon.tickets import TICKET_NAMES
 from eidolon.store import (
     Conversation,
     ConversationEnded,
@@ -476,6 +477,11 @@ def _narration(event: ConversationEvent, gift_catalog: Mapping[str, Gift]) -> st
         return "（制作人打来电话，你那会儿在洗澡，没接到。）"
     if event.kind == "keepsake":
         return f"（你送给了制作人「{event.note}」。）"
+    if event.kind == "ticket":
+        card = json.loads(event.note or "{}")
+        kinds = "、".join(card.get("tickets") or []) or "券"
+        return f"你把今天的{kinds}送到制作人手里了，他就收下了。"
+
     if event.kind == "outing":
         card = json.loads(event.note or "{}")
         recap = card.get("recap", "")
@@ -648,6 +654,76 @@ WANTS_TO_GREET_ON_DATE = "（制作人刚刚到了约会的地方，就在你面
 WANTS_TO_TALK_MISSED_DATE = "（今天约好的约会，制作人一直没有来。你想给他发几句。）"
 WANTS_TO_TALK_AFTER_DATE = "（今天和制作人一起出去回来了。制作人这会儿没在和你说话。你想先给他发几句。）"
 
+HAZUKI = "hazuki"
+"""The office clerk's id (GLOSSARY.md「叶月券」)."""
+
+WANTS_TO_BRING_TICKETS = (
+    "（今天制作人的每日任务做出了成绩，你今天顺路把换来的券给他送过去。你先开口。）"
+)
+"""Told her as she brings the ticket the day's tasks earned."""
+
+WANTS_TO_SAY_UNLOCKED = (
+    "（制作人这段时间一直很努力，你对他的好感已经满了。你想主动来找他，告诉他以后有事可以找你。）"
+)
+"""Told her as she first finds him close enough for the ticket that asks her anything."""
+
+UNLOCK_RULES = (
+    "# 可以找我帮忙了\n"
+    "你和制作人的关系走到了最亲近的地方，你手里的事务员工牌从今天起可以一直借给他用。\n"
+    "- 用 <ja><zh> 写一到两段：告诉他为了这么努力的制作人，你想奖励他；以后换称呼、叫起床、"
+    "托人去和好、替你做完当天的每日任务，都可以直接找你，不用券也不用礼物。\n"
+    "- 照你的性格说话，可以嘴上嫌弃两句，但别把这件事说得太郑重。\n"
+    "- 不要提这张券的编号，也不要说让他来事务所拿。"
+)
+
+WANTS_TO_HAVE_DONE_TASKS = (
+    "（制作人刚拜托你把今天该他做的每日任务都做完了。你先开口，跟他说一声，顺便吐槽两句。）"
+)
+"""Told her as she has just done the day's tasks for the producer."""
+
+
+def ticket_delivery_rules(tickets: list[str], about: str | None, characters: Mapping[str, Character]) -> str:
+    """How she is to bring the producer the `tickets` the day's tasks earned, teasing him about
+    `about` (her id) if that is why he earned them."""
+    from eidolon.tickets import TICKET_NAMES
+
+    names = "、".join(f"『{TICKET_NAMES.get(k, k)}』" for k in tickets)
+    who = characters.get(about) if about else None
+    if who is not None and about == HAZUKI:
+        tease = (
+            "今天他一直赖在你这边聊天，把你聊得高高兴兴的，这才换来了这张券。"
+            "你就拿这件事打趣他两句（像平时说话那样，别写得过分）。"
+        )
+    elif who is not None:
+        tease = (
+            f"今天他一直和{who.name}聊得很起劲，把{who.name}聊得高高兴兴的，这才换来了这张券。"
+            f"你就拿这件事打趣他两句：提一提{who.name}，比方说他今天心思全在{who.name}身上、"
+            f"为了{who.name}这么卖力之类（别写得过分，像平时说话那样）。"
+        )
+    else:
+        tease = "今天他把该做的事都做完了，这才换来了这张券。"
+    return (
+        "# 送券\n"
+        f"你是 283 事务所的事务员，负责发给人东西。今天你顺路把{names}给他送过去。\n"
+        f"{tease}\n"
+        "- 用 <ja><zh> 写一到两段：说清楚这是什么券、让他收好，再打趣他一句。\n"
+        "- 券已经放进他的仓库里了，不用他签收，也不要说让他来事务所拿。\n"
+        "- 不发照片，也不说要给他打电话。"
+    )
+
+
+def errand_rules(done: str, free: bool) -> str:
+    """How she is to answer having done the day's tasks for the producer."""
+    thanks = "他没拿券，是你愿意帮他" if free else "他花了一张拜托券"
+    return (
+        "# 替他做完今天的每日任务\n"
+        f"你刚把制作人今天的每日任务都做完了：{done}。{thanks}。\n"
+        "- 用 <ja><zh> 写一到两段：告诉他都做完了、奖励已经给他，再照你的性格吐槽两句"
+        "（他明明自己能做的事却来拜托你）。\n"
+        "- 好感高的时候是嘴上嫌弃、心里乐意；好感低的时候抱怨多一点、别太亲热。\n"
+        "- 不发照片，也不说要给他打电话。"
+    )
+
 CALLING_BACK = "制作人刚才给你打过电话，你在洗澡没接到；现在洗完了，先跟他说一声，问问他有什么事。"
 """Told her as she reaches out after a call she did not answer in the bath (GLOSSARY.md「洗澡」)."""
 
@@ -750,15 +826,10 @@ WANTS_TO_GIVE = "（制作人这会儿没在和你说话。你想送制作人一
 """Where the user's words would be as she gives a keepsake."""
 
 
-def keepsake_rules(occasion: str, about: str, adult: bool, before: Sequence[str]) -> str:
-    """How she is to give a keepsake for `occasion`, `about` saying the rest; an idol under
-    `hearts.ADULT` (or not known to be one) gives nothing with romance in it; told what she
+def keepsake_rules(occasion: str, about: str, before: Sequence[str]) -> str:
+    """How she is to give a keepsake for `occasion`, `about` saying the rest; told what she
     gave before (`before`), not to give the same again."""
-    limits = (
-        "不送酒、烟，也不送内衣之类贴身的东西。"
-        if adult else
-        "不送戒指、情侣用品这类有恋爱意味的东西，也不送酒、烟和贴身的东西。"
-    )
+    limits = "不送酒、烟，也不送内衣之类贴身的东西。"
     given = f"\n- 你之前送过：{'、'.join(before)}。别送一样的。" if before else ""
     return KEEPSAKE_RULES.format(
         occasion=KEEPSAKE_OCCASIONS[occasion].format(about=about), limits=limits, before=given
@@ -888,7 +959,7 @@ WOKEN_FOR = timedelta(minutes=30)
 
 Phone = Literal["asleep", "in_the_tub", "away"]
 """How a call finds her (`ConversationEngine.phone`): asleep, woken by it, she answers first;
-in the tub, an adult who soaks, she answers first from there; in the bath otherwise, she does
+in the tub, if she soaks, she answers first from there; in the bath otherwise, she does
 not answer (GLOSSARY.md「洗澡」)."""
 
 
@@ -1028,6 +1099,8 @@ class ConversationEngine:
         self._db = db
         self._happenings = happenings
         self._cooled_listeners: list[Callable[[str, str, datetime], None]] = []
+        self._ticket_listeners: list[Callable[..., Awaitable[None]]] = []
+        self._unlock_listeners: list[Callable[[str], Awaitable[None]]] = []
         self._store = store
         self._characters = characters
         self._gift_catalog = gift_catalog
@@ -1207,7 +1280,7 @@ class ConversationEngine:
     async def phone(self, conversation: Conversation, device_timezone: str | None = None) -> Phone | None:
         """How a call now finds her by her schedule (`Phone`; GLOSSARY.md「行程」「洗澡」); None
         as any other time. Out of the bath once they have been in touch since it began. Only
-        an adult who soaks, by her heart, answers in the bath; an idol without a heart is not
+        one who soaks, by her heart, answers in the bath; an idol without a heart is not
         known to be one. Nothing of what the user has off (GLOSSARY.md「玩法开关」)."""
         if self._schedules is None:
             return None
@@ -1226,7 +1299,7 @@ class ConversationEngine:
         if began is None or (contact is not None and contact >= began):
             return None
         heart = self._characters[character_id].heart
-        return "in_the_tub" if heart is not None and heart.adult and heart.bath == "tub" else "away"
+        return "in_the_tub" if heart is not None and heart.bath == "tub" else "away"
 
     async def bath_ends(self, conversation: Conversation) -> datetime | None:
         """When her bath under way now ends (GLOSSARY.md「洗澡」); None if she is in none, or the
@@ -1457,6 +1530,58 @@ class ConversationEngine:
         )
         said, _ = await self._reaching_out(conversation, llm, rules, WANTS_TO_GREET_ENCOUNTER)
         return said
+
+    def on_hazuki_unlocked(self, listener: Callable[[str], Awaitable[None]]) -> None:
+        """Have `listener` told, with the user, the first time she is close enough."""
+        self._unlock_listeners.append(listener)
+
+    def on_tickets_rewarded(self, listener: Callable[..., Awaitable[None]]) -> None:
+        """Have `listener` told of what a turn earned tickets for: the user, the kinds, and who
+        warmed towards him enough to earn them (None if that is not why)."""
+        self._ticket_listeners.append(listener)
+
+    async def hazuki_says(
+        self, user_id: str, rules: str, wants: str, llm: ChatLLM, fallback: str = ""
+    ) -> list[Segment] | None:
+        """What she, the office clerk, says to the producer first (GLOSSARY.md「叶月的事务」):
+        in her conversation with him, made if she has none yet. None if there is no her, or
+        she said nothing she could say."""
+        character = self._characters.get(HAZUKI)
+        if character is None:
+            return None
+        conversation = await self._hazuki_conversation(user_id)
+        try:
+            said, _ = await self._reaching_out(conversation, llm, rules, wants)
+        except Exception:
+            log.warning("the office clerk could not say anything", exc_info=True)
+            said = []
+        if not said and fallback:
+            said = [Segment(ja=fallback, zh=fallback)]
+        if not said:
+            return None
+        if said:
+            try:
+                # 她上一次和他们联系的时间要和库里对上，不然这段搭话会被拒绝（发不出去）。
+                contact = await self._db.read(read_last_contact, user_id, HAZUKI)
+                # 还没跟她说过话时 contact 是 None：也照发，让她成为「先开口的那一条」。
+                await self._store.add_reach_out(conversation.id, said, contact, False)
+            except Exception:
+                log.warning("the office clerk's line could not be kept", exc_info=True)
+        return said
+
+    async def hazuki_card(self, user_id: str, tickets: list[str]) -> None:
+        """Show, in her conversation, the card of the tickets she just brought (GLOSSARY.md
+        「叶月券」)."""
+        conversation = await self._hazuki_conversation(user_id)
+        names = [TICKET_NAMES.get(kind, kind) for kind in tickets]
+        await self._store.add_ticket_card(conversation.id, {"tickets": names})
+
+    async def _hazuki_conversation(self, user_id: str) -> Conversation:
+        """Her conversation with the producer, the current one, made if she has none yet."""
+        listed = await self._store.list_conversations(user_id, HAZUKI)
+        if listed:
+            return listed[0][0]
+        return await self._store.create_conversation(user_id, HAZUKI)
 
     async def waiting_for_date(self, conversation: Conversation, llm: ChatLLM, what: str) -> list[Segment]:
         """What she says first on the day out (`what`, GLOSSARY.md「约会」) as its time comes:
@@ -2128,7 +2253,6 @@ class ConversationEngine:
         memories = await self._memory.for_reaching_out(
             conversation, timezone, last_turn_query(messages)
         )
-        adult = character.heart is not None and character.heart.adult
         prompt = self._prompt(
             character, world_prompt, await self._about_producer(profile, conversation.user_id, character),
             chat_history(messages, self._history_turns()), told,
@@ -2145,7 +2269,7 @@ class ConversationEngine:
             ],
             [
                 *([memories] if memories else []),
-                keepsake_rules(occasion, about, adult, before),
+                keepsake_rules(occasion, about, before),
             ],
             WANTS_TO_GIVE, None,
         )
@@ -2368,6 +2492,19 @@ class ConversationEngine:
             await self._photos.recorded(photo.id)
         if self._happenings is not None:
             await self._happenings.write_records(conversation.user_id, rewarded)
+        if rewarded is not None and rewarded.hazuki_unlocked:
+            for tell in self._unlock_listeners:
+                try:
+                    await tell(conversation.user_id)
+                except Exception:
+                    log.exception("telling of her being close enough failed")
+        if rewarded is not None and rewarded.tickets:
+            # 每日任务换来的券由她送上门（GLOSSARY.md「叶月券」），抽奖和称号的券不声张。
+            for tell in self._ticket_listeners:
+                try:
+                    await tell(conversation.user_id, rewarded.tickets, rewarded.warm_with)
+                except Exception:
+                    log.exception("telling of the tickets earned failed")
         return message, affinity, rewarded
 
     def _record(
