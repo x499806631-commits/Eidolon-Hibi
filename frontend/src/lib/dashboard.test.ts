@@ -329,10 +329,10 @@ describe("achievementTiles", () => {
   });
 
   it("count the stages unlocked, the draws they gave and the reset cards", () => {
-    expect(achievementTiles({ stages: 1200, draws: 3400, reset_cards: 0 }).map((tile) => [tile.label, tile.value])).toEqual([
+    expect(achievementTiles({ stages: 1200, draws: 3400, choices: 0 }).map((tile) => [tile.label, tile.value])).toEqual([
       ["解锁的阶段", "1,200"],
       ["发出的抽奖次数", "3,400"],
-      ["重置卡", "0"],
+      ["自选券", "0"],
     ]);
   });
 });

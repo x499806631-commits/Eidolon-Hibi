@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from eidolon.assembly import Backend
-from eidolon.engine import HAZUKI
+from eidolon.hazuki import HAZUKI
 from eidolon.favors import ADDRESS_MAX, MAX_GUESTS, WHAT_MAX, CannotAsk
 from eidolon.sessions import UserId
 

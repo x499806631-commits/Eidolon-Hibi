@@ -49,7 +49,10 @@ from eidolon.characters import Character
 from eidolon.clock import Clock
 from eidolon.data_access import Database
 from eidolon.database import by_name
-from eidolon.engine import TRIP_PHOTO_OTHERS, WITH_YOU, ConversationEngine, photo_rules
+from eidolon import occasions
+from eidolon.engine import ConversationEngine
+from eidolon.occasions import TRIP_PHOTO_OTHERS, WITH_YOU, photo_rules
+from eidolon.speaking import with_chat_llm
 from eidolon.features import AllOn, Switches
 from eidolon.gift_catalog import Category, Gift, Rarity
 from eidolon.gifts import Gifts
@@ -477,7 +480,7 @@ class Favors:
         async def done(_: str) -> None:
             await self._db.write(_plan_wakes, user_id, character_id, mornings)
 
-        await self._ask(user_id, conversation, gift_ids, rules, "（制作人刚刚拜托你叫他起床。）", done)
+        await self._ask(user_id, conversation, gift_ids, rules, "（制作人刚刚拜托你叫自己起床。）", done)
         return conversation.id
 
     async def ask_bond(
@@ -614,17 +617,11 @@ class Favors:
             "reach_out", conversation.user_id, conversation.character_id, own_llm=False,
             exempt=False,
         )
-        lease = self._config.lease()
-        try:
-            with recording.current():
-                said, tag, raw = await self._engine.favor_reply(
-                    conversation, lease.keys.chat_llm, rules, wants, with_photo
-                )
-        except Exception:
-            await recording.finish("failed")
-            raise
-        finally:
-            lease.release()
+        said, tag, raw = await with_chat_llm(
+            self._config,
+            lambda llm: occasions.favor_reply(self._engine, conversation, llm, rules, wants, with_photo),
+            recording,
+        )
         await recording.finish("success")
         return said, tag, raw
 

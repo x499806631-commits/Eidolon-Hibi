@@ -526,6 +526,8 @@ export const FEATURES = [
   "promises",
   "weather",
   "word_of_mouth",
+  "hazuki_teasing",
+  "tuned_prompts",
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 
@@ -922,4 +924,40 @@ export async function* sendTurn(
       if (data) yield JSON.parse(data) as TurnEvent;
     }
   }
+}
+
+export type HostCandidate = {
+  label: string;
+  url: string;
+  kind: "vpn" | "lan" | "custom";
+};
+
+export type MobilePairStart = {
+  code: string;
+  expires_at: string;
+  candidates: HostCandidate[];
+};
+
+export type MobileDevice = {
+  id: string;
+  device_name: string;
+  created_at: string;
+  last_active_at: number;
+};
+
+/** Generate a 5-minute one-time pairing code and candidate LAN/VPN addresses for the mobile companion. */
+export async function startMobilePair(): Promise<MobilePairStart> {
+  return json(await api("/api/mobile/pair/start", { method: "POST" }));
+}
+
+/** List mobile companion devices currently paired to this account. */
+export async function listMobileDevices(): Promise<MobileDevice[]> {
+  return json(await api("/api/mobile/devices"));
+}
+
+/** Revoke one paired mobile device's session without affecting this browser. */
+export async function revokeMobileDevice(deviceId: string): Promise<void> {
+  await expectNoContent(
+    await api(`/api/mobile/devices/${encodeURIComponent(deviceId)}`, { method: "DELETE" }),
+  );
 }

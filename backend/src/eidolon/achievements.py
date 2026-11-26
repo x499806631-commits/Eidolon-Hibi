@@ -12,7 +12,7 @@ Each stage is unlocked once, the first time what it counts reaches its goal by t
 they are then, and stays unlocked whatever the goals become; stages are told apart by their
 number, so goals may be changed but not reordered. Stage n gives n draw chances
 (`Stage.draws`). Every stage of a character's own achievements unlocked, she is complete,
-giving `COMPLETE_RESET_CARDS` once ever for her, however many stages there come to be.
+giving `COMPLETE_CHOICES` choice tickets once ever for her, however many stages there come to be.
 
 As they launch, once ever, how far each user had come before is worked out from what is
 recorded (`launch`): turns, calls that connected and gifts given, data packages imported
@@ -104,8 +104,8 @@ ALL_CHARACTERS = (
 )
 """Those of all the characters together, in the order the gifts page shows them."""
 
-COMPLETE_RESET_CARDS = 1
-"""The reset cards a character complete gives, once ever for her."""
+COMPLETE_CHOICES = 1
+"""The choice tickets a character complete gives, once ever for her (this fork: no reset cards)."""
 
 _ALL = ""
 """The character of those of all the characters together."""
@@ -136,14 +136,14 @@ class Unlocked:
 
 @dataclass(frozen=True)
 class Completed:
-    """A character complete, and the reset cards it gave."""
+    """A character complete, and the choice tickets it gave."""
 
     character_id: str
-    reset_cards: int
+    choices: int
 
     def shown(self) -> dict:
         """As the browser is told it."""
-        return {"character_id": self.character_id, "reset_cards": self.reset_cards}
+        return {"character_id": self.character_id, "choices": self.choices}
 
 
 @dataclass(frozen=True)
@@ -177,11 +177,11 @@ class Progress:
 @dataclass(frozen=True)
 class Hers:
     """A character's own achievements with the user, when she was complete (None if not),
-    and the reset cards being complete gives: none once it has given them, ever."""
+    and the choice tickets being complete gives: none once it has given them, ever."""
 
     achievements: list[Progress]
     completed_at: datetime | None
-    reset_cards: int
+    choices: int
 
     def shown(self) -> dict:
         """As the browser is told it."""
@@ -189,7 +189,7 @@ class Hers:
             "achievements": [p.shown() for p in self.achievements],
             "complete": {
                 "completed_at": self.completed_at and self.completed_at.isoformat(),
-                "reset_cards": self.reset_cards,
+                "choices": self.choices,
             },
         }
 
@@ -324,7 +324,7 @@ def hers(db: sqlite3.Connection, user_id: str, character_id: str) -> Hers:
             default=None,
         )
     given = counts.get((_COMPLETE, character_id)) is not None
-    return Hers(achievements, completed_at, 0 if given else COMPLETE_RESET_CARDS)
+    return Hers(achievements, completed_at, 0 if given else COMPLETE_CHOICES)
 
 
 def of_all(db: sqlite3.Connection, user_id: str) -> list[Progress]:
@@ -392,11 +392,11 @@ def _unlock(
         db.execute(
             "INSERT INTO achievement_progress (user_id, achievement, character_id, count)"
             " VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            (user_id, _COMPLETE, character_id, COMPLETE_RESET_CARDS),
+            (user_id, _COMPLETE, character_id, COMPLETE_CHOICES),
         )
         due.append((
-            Reward(f"achievement_complete:{character_id}", 0, COMPLETE_RESET_CARDS),
-            Completed(character_id, COMPLETE_RESET_CARDS),
+            Reward(f"achievement_complete:{character_id}", 0, choices=COMPLETE_CHOICES),
+            Completed(character_id, COMPLETE_CHOICES),
         ))
     return due
 

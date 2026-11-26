@@ -4,9 +4,10 @@ affinity in; a call that connected ended; and drawing. Each is kept here once, a
 a call kept and drawing here altogether, and whatever it counts towards is kept and rewarded
 with it: today's daily tasks, turns and gifts alone, and the achievements (`achievements`).
 
-The daily tasks are the same each day (`DAILY_TASKS`), the day in Beijing wherever the user
-is (`affinity.day_of`), by the clock as each happens: what was done the day before counts
-not. Each done gives its draw chances through the gifts (`Gifts.reward`), once a day, in the
+The daily tasks are three of a pool each day (`day_tasks`, this fork), the day in Beijing
+wherever the user is (`affinity.day_of`), by the clock as each happens: what was done the day
+before counts not, but what was not done then may be made up for once, a day late
+(`make_up`, GLOSSARY.md「叶月补领」). Each done gives its draw chances through the gifts (`Gifts.reward`), once a day, in the
 same transaction as what was done is kept, so that two done at once are rewarded once. So
 does each achievement's stage unlocked, and each character complete.
 
@@ -33,20 +34,18 @@ import sqlite3
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Literal
+from datetime import timedelta
 
-from eidolon import achievements
+from eidolon import achievements, day_tasks
 from eidolon.achievements import Completed, Hers, Progress, Tally, Unlocked
 from eidolon.activity import ActivityLog
 from eidolon.affinity import Tier, day_of, next_day
+from eidolon.day_tasks import DayTask, Needs
 from eidolon.clock import Clock
 from eidolon.data_access import Database
 from eidolon.gifts import HAZUKI_TICKET, Drawn, Given, Gifts, Reward
-
+from eidolon.hazuki import HAZUKI
 from eidolon.store import keep_call
-
-HAZUKI = "hazuki"
-"""The office clerk's id (GLOSSARY.md「叶月券」)."""
 
 log = logging.getLogger(__name__)
 
@@ -61,14 +60,12 @@ CREATE TABLE IF NOT EXISTS daily_task_progress (
     warm REAL NOT NULL DEFAULT 0,
     warm_with TEXT
 );
--- One row each time the producer has her do the day's daily tasks for him
--- (GLOSSARY.md「叶月的事务」): the day, and which task it was.
-CREATE TABLE IF NOT EXISTS daily_errands (
+-- One row each day the user had yesterday's daily tasks made up for (GLOSSARY.md「叶月补领」).
+CREATE TABLE IF NOT EXISTS day_task_make_ups (
     user_id TEXT NOT NULL REFERENCES users(id),
     day TEXT NOT NULL,
-    task_id TEXT NOT NULL,
-    done_at TEXT NOT NULL,
-    PRIMARY KEY (user_id, day, task_id)
+    made_up_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, day)
 );
 """
 
@@ -93,39 +90,28 @@ class Counts:
         )
 
 
-@dataclass(frozen=True)
-class DailyTask:
-    """A daily task: done as the day's `counts` reach `goal`, giving `draws` draw chances."""
-
-    id: str
-    counts: Literal["turns", "gifts", "warm"]
-    goal: float
-    draws: int = 1
-    tickets: int = 0
-    """Among the kinds of ticket the user can use now, as many as this, each as likely."""
-
-    def of(self, counts: Counts) -> float:
-        """How far `counts` take it, past its goal or not."""
-        return getattr(counts, self.counts)
+DAILY_TASKS: tuple[DayTask, ...] = day_tasks.POOL
+"""Every daily task there is (`day_tasks.POOL`): the day's are three of them."""
 
 
-DAILY_TASKS = (
-    DailyTask("one_turn", "turns", 1),
-    DailyTask("one_gift", "gifts", 1),
-    DailyTask("ten_turns", "turns", 10),
-    DailyTask("warm_day", "warm", 6, draws=0, tickets=1),
-)
-"""Each day's daily tasks, in the order the gifts page shows them."""
+def progress_of(task: DayTask, counts: Counts, events: list[str]) -> int:
+    """How far the day's `counts` and `events` take `task`, past its goal or not."""
+    if task.counts == "turns":
+        return counts.turns
+    if task.counts == "gifts":
+        return counts.gifts
+    return day_tasks.event_count(task, events)
 
 
 @dataclass(frozen=True)
 class Rewarded:
-    """What something the user did was rewarded with: draw chances, reset cards, the daily
+    """What something the user did was rewarded with: draw chances, choice tickets, the daily
     tasks it did, the achievements' stages it unlocked and the characters it completed; and
     when, by the time the rewards are kept by, for the browser to tell what it has seen."""
 
     draws: int
-    reset_cards: int
+    choices: int
+    """Choice tickets given with it (GLOSSARY.md「自选券」): a character complete gives one."""
     daily_tasks: list[str]
     rewarded_at: datetime
     achievements: list[Unlocked] = field(default_factory=list)
@@ -141,7 +127,7 @@ class Rewarded:
         """As the browser is told it."""
         return {
             "draws": self.draws,
-            "reset_cards": self.reset_cards,
+            "choices": self.choices,
             "daily_tasks": self.daily_tasks,
             "achievements": [u.shown() for u in self.achievements],
             "completed": [c.shown() for c in self.completed],
@@ -153,9 +139,11 @@ class Rewarded:
 class DailyTasks:
     """How far the user is with today's daily tasks, and when they begin again."""
 
-    progress: list[tuple[DailyTask, float]]
+    progress: list[tuple[DayTask, float]]
     """Each task, and how far towards its goal, no further than it."""
     renews_at: datetime
+    can_swap: bool = False
+    """Whether the user may still swap one of today's for another (once a day)."""
 
     def shown(self) -> dict:
         """As the browser is told it."""
@@ -163,11 +151,12 @@ class DailyTasks:
                 "tasks": [
                 {
                     "id": t.id, "done": p >= t.goal, "progress": p, "goal": t.goal,
-                    "draws": t.draws, "tickets": t.tickets,
+                    "draws": t.draws,
                 }
                 for t, p in self.progress
             ],
             "renews_at": self.renews_at.isoformat(),
+            "can_swap": self.can_swap,
         }
 
 
@@ -186,8 +175,11 @@ class Happenings:
         is_open: Callable[[], bool],
         gifts: Gifts,
         activity: ActivityLog,
+        needs: Needs = lambda _db, _user: (),
     ) -> None:
-        """`is_open` tells whether affinity and gifts are open now."""
+        """`is_open` tells whether affinity and gifts are open now; `needs`, what the user has
+        on of what daily tasks need (`day_tasks.Needs`)."""
+        self._needs = needs
         self._db = db
         self._clock = clock
         self._is_open = is_open
@@ -222,11 +214,11 @@ class Happenings:
         given = self._db.prepare(self._gifts.reward_everyone, due)
         if launched:
             log.info(
-                "achievements launched: %d users, %d stages, %d draw chances, %d reset cards",
+                "achievements launched: %d users, %d stages, %d draw chances, %d choice tickets",
                 len({u for u, _ in given}),
                 sum(isinstance(what[u, r.key], Unlocked) for u, r in given),
                 sum(r.draws for _, r in given),
-                sum(r.reset_cards for _, r in given),
+                sum(r.choices for _, r in given),
             )
 
     def turn_recorded(
@@ -317,32 +309,120 @@ class Happenings:
         if not self._is_open():
             return None
         now = self._clock()
+        return await self._db.read(self._daily_tasks, user_id, now)
+
+    def _daily_tasks(self, db: sqlite3.Connection, user_id: str, now: datetime) -> DailyTasks:
         today = day_of(now)
-        counts = await self._db.read(_counts, user_id, today)
-        errands = await self._db.read(_errands_of, user_id, today)
+        counts = _counts(db, user_id, today)
+        events = day_tasks.events_of(db, user_id, today)
+        rewarded = _rewarded_tasks(db, user_id, today)
         return DailyTasks(
             [
-                (t, t.goal if t.id in errands else min(t.of(counts), t.goal))
-                for t in DAILY_TASKS
+                (t, t.goal if t.id in rewarded else min(progress_of(t, counts, events), t.goal))
+                for t in day_tasks.picked(db, user_id, today, self._needs(db, user_id))
             ],
             next_day(now),
+            day_tasks.can_swap(db, user_id, today),
+        )
+
+    async def swap(self, user_id: str, task_id: str) -> DailyTasks | None:
+        """Swap one of today's tasks for another, once a day: today's tasks then; None if it
+        could not be swapped."""
+        if not self._is_open():
+            return None
+        now = self._clock()
+
+        def body(db: sqlite3.Connection) -> DailyTasks | None:
+            if day_tasks.swap_for(
+                db, user_id, day_of(now), self._needs(db, user_id), task_id
+            ) is None:
+                return None
+            return self._daily_tasks(db, user_id, now)
+
+        return await self._db.write(body)
+
+    async def did(self, user_id: str, event: str) -> Rewarded | None:
+        """The user did `event` (`day_tasks`), now: kept towards today's tasks and rewarded
+        if it does one, in one transaction; what it was rewarded with, None if nothing."""
+        if not self._is_open():
+            return None
+        rewarded = await self._db.write(
+            lambda db: self._happened(db, user_id, None, Counts(0, 0), events=[event])
+        )
+        await self.write_records(user_id, rewarded)
+        return rewarded
+
+    async def missed_yesterday(self, user_id: str) -> list[DayTask]:
+        """Yesterday's tasks the user was not rewarded for, whether or not they came."""
+        yesterday = day_of(self._clock()) - timedelta(days=1)
+        return await self._db.read(self._missed, user_id, yesterday)
+
+    def _missed(self, db: sqlite3.Connection, user_id: str, day: date) -> list[DayTask]:
+        rewarded = _rewarded_tasks(db, user_id, day)
+        return [
+            t for t in day_tasks.picked(db, user_id, day, self._needs(db, user_id))
+            if t.id not in rewarded
+        ]
+
+    async def made_up_today(self, user_id: str) -> bool:
+        """Whether yesterday's tasks were made up for today already."""
+        today = day_of(self._clock())
+        return await self._db.read(
+            lambda db: db.execute(
+                "SELECT 1 FROM day_task_make_ups WHERE user_id = ? AND day = ?",
+                (user_id, today.isoformat()),
+            ).fetchone() is not None
+        )
+
+    async def make_up(
+        self, user_id: str, pay: Callable[[sqlite3.Connection], object]
+    ) -> tuple[Rewarded | None, list[str]]:
+        """Reward the user for yesterday's tasks they were not rewarded for, now, once a day,
+        `pay` taking what it costs in the same transaction (GLOSSARY.md「叶月补领」): what it
+        was rewarded with, and which tasks; (None, []) if there was nothing to make up for,
+        or it was made up for today already."""
+        if not self._is_open():
+            return None, []
+        result = await self._db.write(self._make_up, user_id, pay)
+        await self.write_records(user_id, result[0])
+        return result
+
+    def _make_up(
+        self, db: sqlite3.Connection, user_id: str, pay: Callable[[sqlite3.Connection], object]
+    ) -> tuple[Rewarded | None, list[str]]:
+        now = self._clock()
+        today = day_of(now)
+        yesterday = today - timedelta(days=1)
+        if db.execute(
+            "SELECT 1 FROM day_task_make_ups WHERE user_id = ? AND day = ?",
+            (user_id, today.isoformat()),
+        ).fetchone():
+            return None, []
+        missed = self._missed(db, user_id, yesterday)
+        if not missed:
+            return None, []
+        pay(db)
+        db.execute(
+            "INSERT INTO day_task_make_ups (user_id, day, made_up_at) VALUES (?, ?, ?)",
+            (user_id, today.isoformat(), now.isoformat()),
+        )
+        given, at, tickets = self._gifts.reward(
+            db, user_id, lambda _db, _now: [Reward(_key(yesterday, t), t.draws) for t in missed]
+        )
+        if not given:
+            return None, []
+        ids = [t.id for t in missed if _key(yesterday, t) in {r.key for r in given}]
+        return (
+            Rewarded(
+                sum(r.draws for r in given), 0, [], at, tickets=tickets,
+            ),
+            ids,
         )
 
     def on_hazuki_unlocked(self, listener: Callable[[str], Awaitable[None]]) -> None:
         """Have `listener` told, with the user, the first time she is close enough, however he
         got there — a turn or a gift."""
         self._unlocked_listeners.append(listener)
-
-    async def errand(self, user_id: str) -> tuple[Rewarded | None, bool]:
-        """She does today's daily tasks for the user (GLOSSARY.md「叶月的事务」): each done
-        and rewarded in one transaction, as if he had done them, without anything warming
-        her or anyone towards him. What it was rewarded with, and whether it was done now
-        (False if they were rewarded already, so that she does nothing twice)."""
-        if not self._is_open():
-            return None, False
-        rewarded, done_now = await self._db.write(self._errand, user_id)
-        await self.write_records(user_id, rewarded)
-        return rewarded, done_now
 
     async def hers(self, user_id: str, character_id: str) -> Hers | None:
         """How far the user has come with the character's own achievements; None while
@@ -365,45 +445,14 @@ class Happenings:
             return None
         return await self._db.read(achievements.tally, user_id)
 
-    def _errand(
-        self, db: sqlite3.Connection, user_id: str
-    ) -> tuple[Rewarded | None, bool]:
-        now = self._clock()
-        today = day_of(now)
-        done: dict[str, str | Unlocked | Completed] = {}
-
-        def due(db2: sqlite3.Connection, _now: datetime) -> list[Reward]:
-            db2.executemany(
-                "INSERT OR IGNORE INTO daily_errands (user_id, day, task_id, done_at)"
-                " VALUES (?, ?, ?, ?)",
-                [(user_id, today.isoformat(), t.id, now.isoformat()) for t in DAILY_TASKS],
-            )
-            done.update({_key(today, t): t.id for t in DAILY_TASKS})
-            return [
-                Reward(_key(today, t), t.draws, tickets=t.tickets) for t in DAILY_TASKS
-            ]
-
-        given, at, tickets = self._gifts.reward(db, user_id, due)
-        if not given:
-            return None, False
-        what = [done[r.key] for r in given]
-        return (
-            Rewarded(
-                sum(r.draws for r in given), sum(r.reset_cards for r in given),
-                [w for w in what if isinstance(w, str)], at,
-                [w for w in what if isinstance(w, Unlocked)],
-                [w for w in what if isinstance(w, Completed)],
-                tickets=tickets, warm_with=None, hazuki_unlocked=False,
-            ),
-            True,
-        )
-
     def _give(
         self, db: sqlite3.Connection, user_id: str, gift_id: str, character_id: str
     ) -> tuple[Given, Rewarded | None]:
         given = self._gifts.give(db, user_id, gift_id, character_id)
+        liked = self._gifts.likes(character_id, gift_id)
         return given, self._happened(
-            db, user_id, character_id, Counts(turns=0, gifts=1), tier=given.affinity.tier
+            db, user_id, character_id, Counts(turns=0, gifts=1), tier=given.affinity.tier,
+            events=["gift_liked"] if liked else [],
         )
 
     def _call_ended(
@@ -418,7 +467,9 @@ class Happenings:
     ) -> Rewarded | None:
         if not keep_call(db, conversation_id, connected_at, seconds) or not open:
             return None
-        return self._happened(db, user_id, character_id, Counts(0, 0), call_time=seconds)
+        return self._happened(
+            db, user_id, character_id, Counts(0, 0), call_time=seconds, events=["call"]
+        )
 
     def _draw(
         self, db: sqlite3.Connection, user_id: str, all: bool
@@ -436,6 +487,7 @@ class Happenings:
         call_time: float = 0,
         draws: int = 0,
         tier: Tier | None = None,
+        events: list[str] | None = None,
     ) -> Rewarded | None:
         """Keep what `happened` with the character (None for none) towards today's daily
         tasks, if anything, and with it the time talked in a call, the times drawn and the
@@ -468,7 +520,14 @@ class Happenings:
                         )
                         unlocked_hazuki = True
             rewards = []
-            if happened != Counts(0, 0):
+            did = list(events or [])
+            if character_id is not None and happened.turns:
+                did.append(f"talked:{character_id}")
+                if _after_a_while(db, user_id, character_id, now):
+                    did.append("talked_after_while")
+            for event in did:
+                day_tasks.did(db, user_id, today, event)
+            if happened != Counts(0, 0) or did:
                 counts = _counts(db, user_id, today) + happened
                 if character_id is not None and happened.turns:
                     # Her affinity is kept before this, in the same transaction: the day's
@@ -486,10 +545,12 @@ class Happenings:
                         counts.warm, counts.warm_with,
                     ),
                 )
-                done.update({_key(today, t): t.id for t in DAILY_TASKS})
+                todays = day_tasks.picked(db, user_id, today, self._needs(db, user_id))
+                events_today = day_tasks.events_of(db, user_id, today)
+                done.update({_key(today, t): t.id for t in todays})
                 rewards = [
-                    Reward(_key(today, t), t.draws, tickets=t.tickets) for t in DAILY_TASKS
-                    if t.of(counts) >= t.goal
+                    Reward(_key(today, t), t.draws) for t in todays
+                    if progress_of(t, counts, events_today) >= t.goal
                 ]
             unlocked = achievements.keep(
                 db, user_id, character_id, now, today,
@@ -508,7 +569,7 @@ class Happenings:
             counts = _counts(db, user_id, day_of(at))
             warm_with = counts.warm_with
         return Rewarded(
-            sum(r.draws for r in given), sum(r.reset_cards for r in given),
+            sum(r.draws for r in given), sum(r.choices for r in given),
             [w for w in what if isinstance(w, str)], at,
             [w for w in what if isinstance(w, Unlocked)],
             [w for w in what if isinstance(w, Completed)],
@@ -517,7 +578,7 @@ class Happenings:
 
 
 def _open(db: sqlite3.Connection) -> None:
-    db.executescript(_SCHEMA + achievements.SCHEMA)
+    db.executescript(_SCHEMA + achievements.SCHEMA + day_tasks.SCHEMA)
     columns = {row[1] for row in db.execute("PRAGMA table_info(daily_task_progress)")}
     if "warm" not in columns:
         db.execute(
@@ -538,13 +599,28 @@ def _counts(db: sqlite3.Connection, user_id: str, today: date) -> Counts:
     return Counts(row[1], row[2], row[3], row[4])
 
 
-def _errands_of(db: sqlite3.Connection, user_id: str, today: date) -> set[str]:
-    """Which of today's tasks she has done for the user already."""
+def _rewarded_tasks(db: sqlite3.Connection, user_id: str, day: date) -> set[str]:
+    """Which of `day`'s tasks the user was rewarded for, then or made up for later."""
+    prefix = f"daily_task:{day.isoformat()}:"
     rows = db.execute(
-        "SELECT task_id FROM daily_errands WHERE user_id = ? AND day = ?",
-        (user_id, today.isoformat()),
+        "SELECT key FROM gift_rewards WHERE user_id = ? AND key LIKE ?",
+        (user_id, prefix + "%"),
     ).fetchall()
-    return {row[0] for row in rows}
+    return {row[0].removeprefix(prefix) for row in rows}
+
+
+def _after_a_while(db: sqlite3.Connection, user_id: str, character_id: str, now: datetime) -> bool:
+    """Whether the turn being kept now is the first in `AFTER_A_WHILE_DAYS` days with her:
+    her turns before the last minute all older than that, if there are any."""
+    since = (now - timedelta(minutes=1)).isoformat()
+    [last] = db.execute(
+        "SELECT MAX(m.created_at) FROM messages m JOIN conversations c ON c.id = m.conversation_id"
+        " WHERE c.user_id = ? AND c.character_id = ? AND m.created_at < ?",
+        (user_id, character_id, since),
+    ).fetchone()
+    if last is None:
+        return False
+    return datetime.fromisoformat(last) < now - timedelta(days=day_tasks.AFTER_A_WHILE_DAYS)
 
 
 def _warm_of(db: sqlite3.Connection, user_id: str, today: date, character_id: str) -> float:
@@ -559,6 +635,6 @@ def _warm_of(db: sqlite3.Connection, user_id: str, today: date, character_id: st
     return float(row[0])
 
 
-def _key(day: date, task: DailyTask) -> str:
+def _key(day: date, task: DayTask) -> str:
     """The key the task's reward is given by on `day`."""
     return f"daily_task:{day.isoformat()}:{task.id}"

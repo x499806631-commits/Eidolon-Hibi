@@ -270,5 +270,5 @@ async def test_she_is_complete_only_once_all_four_of_hers_are(
     assert gift["rewarded"]["completed"] == []
     assert got is not None
     assert got["complete"]["completed_at"] is not None
-    assert got["complete"]["reset_cards"] == 0
-    assert (await state(client))["reset_cards"] == 1
+    assert got["complete"]["choices"] == 0
+    assert {"kind": "choice", "count": 1} in (await state(client))["tickets"]

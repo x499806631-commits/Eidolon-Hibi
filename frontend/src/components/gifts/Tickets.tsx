@@ -4,11 +4,20 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { copy } from "@/i18n";
-import type { HeldTicket, TicketKind } from "@/lib/tickets";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { chooseTicket, type HeldTicket, type TicketKind } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 
 import { HazukiPanel } from "./HazukiPanel";
 import {
+  ChoiceTicketIcon,
   DateTicketIcon,
   DiaryKeyIcon,
   FavorTicketIcon,
@@ -27,6 +36,7 @@ export const TICKET_ICONS: Record<TicketKind, typeof DateTicketIcon> = {
   date: DateTicketIcon,
   favor: FavorTicketIcon,
   hazuki: FavorTicketIcon,
+  choice: ChoiceTicketIcon,
 };
 
 /** 一种券的方块：和礼物插画同样的 `bg-muted` 圆角正方形，中间是这种券的图标。 */
@@ -51,12 +61,18 @@ export function TicketTile({ kind, size }: { kind: TicketKind; size: "small" | "
  */
 export function Tickets({
   tickets,
+  choosable = [],
   onUse,
   onDiary,
+  onChosen,
 }: {
   tickets: HeldTicket[];
+  /** 自选券现在能变成的几种。 */
+  choosable?: readonly TicketKind[];
   onUse: (kind: TicketKind) => void;
   onDiary: () => void;
+  /** 一张自选券变好了：重读一次礼物状态。 */
+  onChosen?: () => void;
 }) {
   return (
     <section aria-label={t.title} className="flex flex-col gap-2">
@@ -77,6 +93,8 @@ export function Tickets({
             </div>
             {kind === "hazuki" ? (
               <HazukiOpen />
+            ) : kind === "choice" ? (
+              <ChooseOne kinds={choosable} onChosen={onChosen} />
             ) : kind === "diary_key" ? (
               <Button variant="outline" onClick={onDiary}>
                 {t.toDiary}
@@ -90,6 +108,37 @@ export function Tickets({
         ))}
       </ul>
     </section>
+  );
+}
+
+/** 自选券那一行的「选一种」：列出现在能变成的几种，点一种就换好。 */
+function ChooseOne({ kinds, onChosen }: { kinds: readonly TicketKind[]; onChosen?: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="outline" disabled={busy || kinds.length === 0} />}>
+        {t.choose}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t.chooseTitle}</DropdownMenuLabel>
+          {kinds.map((kind) => (
+            <DropdownMenuItem
+              key={kind}
+              onClick={() => {
+                setBusy(true);
+                chooseTicket(kind)
+                  .then(() => onChosen?.())
+                  .catch(() => undefined)
+                  .finally(() => setBusy(false));
+              }}
+            >
+              {t.kinds[kind].name}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

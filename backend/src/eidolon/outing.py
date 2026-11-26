@@ -25,6 +25,7 @@ from eidolon.city_map import spot_of
 from eidolon.data_access import Database
 from eidolon.database import by_name
 from eidolon.emotion import SaidSegment, SegmentToJudge, decide
+from eidolon import occasions
 from eidolon.engine import ConversationEngine
 from eidolon.experiences import Experiences, NewExperience
 from eidolon.features import AllOn, Switches
@@ -35,6 +36,8 @@ from eidolon.outing_spots import STOPS, Stop, stops_of
 from eidolon.photo_prompt import outing_prompt
 from eidolon.producer import effective_timezone
 from eidolon.relations import Relations
+from eidolon.reply_format import Segment
+from eidolon.speaking import occasion_record, with_chat_llm
 from eidolon.store import Conversation, Message, Store, add_outing_card, read_profile
 from eidolon.affinity import Affinities
 from eidolon.trip_photos import DATE_FROM, TripPhotos
@@ -48,18 +51,19 @@ BEST = (DATE_FROM, time(18))
 CLOSES = time(22)
 """Past this, a day out not met is missed."""
 MAX_PHOTOS = 2
+"""Photos of them together a day out may take."""
 MAX_SCORE = 10
+"""The most a day out moves her affinity, either way, by how she liked it."""
 MAX_ENCOUNTER_SCORE = 5
 """The most running into her moves her affinity, either way (GLOSSARY.md「偶遇」)."""
 ENCOUNTERS_A_DAY = 1
-"""How many times a day the user may run into one of them, before achievements add to it."""
+"""How many times a day the user may run into one of them, before titles add to it."""
 ENCOUNTER_PLACES = ("office", "lesson", "school", "studio", "venue", "town")
 """Where on the map the producer may run into her (GLOSSARY.md「偶遇」)."""
-ENCOUNTER_TITLE = "{month}月{day}日 · 在{where}偶遇{name}"
-"""The most a day out moves her affinity, either way, by how she liked it."""
 OUTING_TITLE = "{month}月{day}日 · 和{name}约会：{what}"
-"""The title of a day out's own conversation, as her past conversations list it."""
-"""Photos of them together a day out may take."""
+ENCOUNTER_TITLE = "{month}月{day}日 · 在{where}偶遇{name}"
+"""The titles of a day out's own conversation, and running into her's, as her past
+conversations list them."""
 BACKGROUND_TIME_LIMIT = 90.0
 """How long drawing a stop's background may take, in seconds."""
 
@@ -85,7 +89,6 @@ CREATE TABLE IF NOT EXISTS outings (
     kind TEXT NOT NULL DEFAULT 'date',
     UNIQUE (user_id, character_id, day, kind)
 );
--- The backgrounds drawn for each stop of each place, for a user (with image generation).
 -- 来过家里的偶像留下的便签（GLOSSARY.md「冰箱」）。
 CREATE TABLE IF NOT EXISTS fridge_notes (
     user_id TEXT NOT NULL REFERENCES users(id),
@@ -96,6 +99,7 @@ CREATE TABLE IF NOT EXISTS fridge_notes (
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, character_id, day)
 );
+-- The backgrounds drawn for each stop of each place, for a user (with image generation).
 CREATE TABLE IF NOT EXISTS outing_backgrounds (
     user_id TEXT NOT NULL REFERENCES users(id),
     spot TEXT NOT NULL,
@@ -269,9 +273,9 @@ class Outings:
         zone = await self._zone(user_id)
         now = self._clock().astimezone(zone)
         planned = await self._db.read(_planned_on, user_id, character_id, now.date())
-        outing = await self._db.read(_outing_on, user_id, character_id, now.date())
+        outing = await self._db.read(_met_on, user_id, character_id, now.date(), "date")
         can_draw = self._config.image_generator() is not None
-        met = await self._db.read(_encounter_on, user_id, character_id, now.date())
+        met = await self._db.read(_met_on, user_id, character_id, now.date(), "encounter")
         if met is not None and met.ended_at is None and (outing is None or outing.ended_at is not None):
             # 正在偶遇（GLOSSARY.md「偶遇」）：画面打开的是这一次
             return {"date": None, "outing": met.shown(), "can_draw": can_draw}
@@ -297,80 +301,80 @@ class Outings:
         planned = await self._db.read(_planned_on, user_id, character_id, now.date())
         if planned is None:
             raise NoDateToday()
-        met = await self._db.read(_outing_on, user_id, character_id, now.date())
+        met = await self._db.read(_met_on, user_id, character_id, now.date(), "date")
         if met is not None:
             return met
         if now.time() < OPENS:
             raise NotYet()
         if now.time() >= CLOSES:
             raise TooLate()
-        if self._affinities is not None and await self._affinities.too_cold(user_id, character_id):
-            raise TooColdToMeet()
-        home = await self._conversation(user_id, character_id)
         best_until = datetime.combine(now.date(), BEST[1], zone)
         late = max(0, int((now - best_until).total_seconds() // 60))
         what = planned["what"]
         spot = spot_of(what)
-        stops = stops_of(spot)
-        # 当面的事存成一段自己的对话（GLOSSARY.md「约会」）：列在历史对话里，她的当前对话照旧是当前的
         character = self._characters.get(character_id)
         title = OUTING_TITLE.format(
             month=now.month, day=now.day, name=character.name if character else "", what=what
         )
-        conversation = await self._store.create_side_conversation(user_id, character_id, home, title)
-        await self._db.write(
-            _start, user_id, character_id, now.date(), what, spot, conversation.id, now, late,
-            0, home.id,
+        met, conversation = await self._meet(
+            user_id, character_id, now, "date", what, spot, title, late
         )
-        met = await self._db.read(_outing_on, user_id, character_id, now.date())
-        assert met is not None
-        await self._opening(met, conversation, stops[0].name)
+        where = stops_of(spot)[0].name
+        await self._say_first(
+            met, conversation,
+            lambda llm: occasions.outing_opening(self._engine, conversation, llm, what, where, late),
+        )
         return met
 
     async def encounter(self, user_id: str, character_id: str, place: str) -> Outing:
-        """Run into her at `place`, where her schedule has her now (GLOSSARY.md「偶遇」): in a conversation of its own, she speaking first. The one
-        today if they ran into each other already and it is not over. Raises
-        NoMoreEncounters once today's are used up."""
+        """Run into her at `place`, where her schedule has her now (GLOSSARY.md「偶遇」), in a
+        conversation of its own, she speaking first; the one today if they ran into each other
+        already and it is not over. Raises NoMoreEncounters once today's are used up,
+        CannotMeetThere, TooColdToMeet."""
         zone = await self._zone(user_id)
         now = self._clock().astimezone(zone)
-        met = await self._db.read(_encounter_on, user_id, character_id, now.date())
+        a_day = await self.encounters_a_day(user_id)
+        met = await self._db.read(_met_on, user_id, character_id, now.date(), "encounter")
         if met is not None:
             if met.ended_at is None:
                 return met
-            raise NoMoreEncounters(await self.encounters_a_day(user_id))
-        if await self._db.read(_encounters_on, user_id, now.date()) >= await self.encounters_a_day(user_id):
-            raise NoMoreEncounters(await self.encounters_a_day(user_id))
+            raise NoMoreEncounters(a_day)
+        if await self._db.read(_encounters_on, user_id, now.date()) >= a_day:
+            raise NoMoreEncounters(a_day)
         if place not in ENCOUNTER_PLACES:
             raise CannotMeetThere()
-        if self._affinities is not None and await self._affinities.too_cold(user_id, character_id):
-            raise TooColdToMeet()
         where = STOPS[place][0].name
-        home = await self._conversation(user_id, character_id)
         character = self._characters.get(character_id)
         name = character.name if character else ""
         title = ENCOUNTER_TITLE.format(month=now.month, day=now.day, name=name, where=where)
+        met, conversation = await self._meet(
+            user_id, character_id, now, "encounter", f"在{where}偶遇", place, title
+        )
+        scene = met.here.scene
+        await self._say_first(
+            met, conversation,
+            lambda llm: occasions.encounter_opening(self._engine, conversation, llm, where, scene),
+        )
+        return met
+
+    async def _meet(
+        self, user_id: str, character_id: str, now: datetime, kind: str, what: str,
+        spot: str | None, title: str, late: int = 0,
+    ) -> tuple["Outing", Conversation]:
+        """Meet her, a day out or running into her (`kind`), in a conversation of its own
+        titled `title`: listed with her past ones, her current conversation still current,
+        where its card is put as it ends. Raises TooColdToMeet."""
+        if self._affinities is not None and await self._affinities.too_cold(user_id, character_id):
+            raise TooColdToMeet()
+        home = await self._conversation(user_id, character_id)
         conversation = await self._store.create_side_conversation(user_id, character_id, home, title)
         await self._db.write(
-            _start_encounter, user_id, character_id, now.date(), f"在{where}偶遇", place,
-            conversation.id, now, home.id,
+            _start, user_id, character_id, now.date(), kind, what, spot, conversation.id, now,
+            late, home.id,
         )
-        met = await self._db.read(_encounter_on, user_id, character_id, now.date())
+        met = await self._db.read(_met_on, user_id, character_id, now.date(), kind)
         assert met is not None
-        recording = self._activity.begin("trip_photo", user_id, character_id, own_llm=False, exempt=False)
-        lease = self._config.lease()
-        try:
-            with recording.current():
-                said = await self._engine.encounter_opening(
-                    conversation, lease.keys.chat_llm, where, met.here.scene
-                )
-            await self._store.add_photo_reach_out(conversation.id, said, None)
-            await recording.finish("success")
-        except Exception as e:
-            log.warning("her first words running into the producer failed: %s", type(e).__name__)
-            await recording.finish("failed")
-        finally:
-            lease.release()
-        return met
+        return met, conversation
 
     async def encounters_a_day(self, user_id: str) -> int:
         """How many times a day the user may run into one of them (GLOSSARY.md「偶遇」)."""
@@ -381,23 +385,17 @@ class Outings:
     def with_encounters_a_day(self, how_many: Callable[[str], Awaitable[int]]) -> None:
         self._encounters_a_day = how_many
 
-    async def _opening(self, outing: "Outing", conversation: Conversation, where: str) -> None:
-        """She speaks first as they meet: greets him and talks over how to spend the day."""
-        recording = self._activity.begin(
-            "trip_photo", outing.user_id, outing.character_id, own_llm=False, exempt=False
-        )
-        lease = self._config.lease()
+    async def _say_first(
+        self, outing: "Outing", conversation: Conversation,
+        ask: Callable[[ChatLLM], Awaitable[list[Segment]]],
+    ) -> None:
+        """She speaks first as they meet, as `ask` has her; nothing said if the model fails."""
+        recording = occasion_record(self._activity, outing.user_id, outing.character_id)
         try:
-            with recording.current():
-                said = await self._engine.outing_opening(
-                    conversation, lease.keys.chat_llm, outing.what, where, outing.late_minutes
-                )
+            said = await with_chat_llm(self._config, ask, recording)
         except Exception as e:
-            log.warning("her first words on a day out failed: %s", type(e).__name__)
-            await recording.finish("failed")
+            log.warning("her first words as they met failed: %s", type(e).__name__)
             return
-        finally:
-            lease.release()
         await self._store.add_photo_reach_out(conversation.id, said, None)
         await recording.finish("success")
 
@@ -432,51 +430,20 @@ class Outings:
             return None
         here = outing.here
         stops = outing.stops
+        lean = not await self._engine.tuned_prompts(conversation.user_id)
         if outing.kind == "encounter":
-            return (
-                f"# 偶遇中\n你在{here.name}碰巧遇到了制作人，你们现在面对面。{here.scene}\n"
-                "- 不是约好的，是碰巧遇到的；你本来在这里做自己的事。用当面说话的口吻；做了什么小动作，"
-                "可以在中文字幕里用（）简短写一句。\n"
-                "- 制作人用（动作：……）写的是他当面做的事，自然地回应。\n"
-                "- 不要自己说要走或者结束，由制作人决定。"
-            )
+            return occasions.encounter_rules(here.name, here.scene, lean=lean)
         home = ""
         if outing.spot == "producer_home":
             notes = await self._db.read(_fridge_notes_of, conversation.user_id)
-            known = getattr(self, "_characters", {}) or {}
-            told = "".join(
-                f"\n- 冰箱上贴着{(known[c].name if c in known else c)}写的便签：「{note}」（{day}）"
+            home = occasions.producer_home_rules([
+                (self._characters[c].name if c in self._characters else c, note, day)
                 for c, note, day in notes
-            )
-            mention = (
-                "\n- 看到冰箱上别人的便签时，可能会提起来"
-                "（感叹、惊讶、吃醋、或装作没看见），"
-                "按你的性格和与那人的关系。"
-                if notes
-                else ""
-            )
-            home = (
-                "\n# 在他家\n这里是制作人的家，只有你们两个。\n"
-                "- 比平常更近、更暧是，也更容易害羞；"
-                "但怎么回应照你的性格和你们现在的关系。\n"
-                "- 他家里的东西、他生活的痕迹都看得见，可以随口提一提。\n"
-                "- 被碰到时会明显慌：躲、嗔、或小声认了，都可以；也可能真的生气。"
-                f"{told}{mention}"
-            )
-        late = (
-            f"\n- 制作人比约好的时间晚到了 {outing.late_minutes} 分钟，你等了他很久；见面时按你的性格说一句，之后就不要再提。"
-            if outing.late_minutes > 0 and outing.stop == 0 else ""
-        )
-        return (
-            f"# 约会中\n你和制作人正在约会：{outing.what}。"
-            f"现在在第 {outing.stop + 1} 站（共 {len(stops)} 站）：{here.name}。{here.scene}\n"
-            "- 你们是面对面在一起，不是在发消息或打电话。用当面说话的口吻；看到什么、做了什么小动作，"
-            "可以在台词的中文字幕里用（）简短写一句。\n"
-            "- 制作人用（动作：……）写的是他当面做的事，自然地回应。\n"
-            "- 围绕这一站能看到、能做的事聊；隔几轮可以自然地发生一点小事，不要每轮都有。\n"
-            "- 不要自己说去下一站或结束约会，由制作人决定。"
-            f"{late}{home}"
-        )
+            ], lean=lean)
+        late = outing.late_minutes if outing.stop == 0 else 0
+        return occasions.outing_rules(
+            outing.what, outing.stop, len(stops), here.name, here.scene, late, lean=lean
+        ) + home
 
     async def photo(self, user_id: str, outing_id: int, wish: str) -> str:
         """Take a photo of them together at the stop they are at, as `wish` asks (may be
@@ -492,18 +459,15 @@ class Outings:
         conversation = await self._store.get_conversation(outing.conversation_id)
         if conversation is None:
             raise NoSuchOuting()
-        recording = self._activity.begin("trip_photo", user_id, outing.character_id, own_llm=False, exempt=False)
-        lease = self._config.lease()
-        try:
-            with recording.current():
-                said, tag = await self._engine.outing_photo(
-                    conversation, lease.keys.chat_llm, outing.here.name, outing.here.tags, wish.strip()
-                )
-        except Exception:
-            await recording.finish("failed")
-            raise
-        finally:
-            lease.release()
+        recording = occasion_record(self._activity, user_id, outing.character_id)
+        here = outing.here
+        said, tag = await with_chat_llm(
+            self._config,
+            lambda llm: occasions.outing_photo(
+                self._engine, conversation, llm, here.name, here.tags, wish.strip()
+            ),
+            recording,
+        )
         assert tag is not None  # `outing_photo` raises without one
         await self._db.write(_took_photo, outing_id)
         await self._trip_photos.send_outing_photo(conversation, said, tag, recording)
@@ -524,7 +488,7 @@ class Outings:
             raise CannotDraw()
         settings = generator.settings
         until = asyncio.get_running_loop().time() + BACKGROUND_TIME_LIMIT
-        recording = self._activity.begin("trip_photo", user_id, outing.character_id, own_llm=False, exempt=False)
+        recording = occasion_record(self._activity, user_id, outing.character_id)
         try:
             with recording.current():
                 image = await timed(
@@ -642,30 +606,19 @@ class Outings:
         if not lines:
             return None
         prompt = [
-            ChatMessage("system", OUTING_SUMMARY.format(
+            ChatMessage("system", occasions.OUTING_SUMMARY.format(
                 name=character.name,
                 what=outing.what, event="约会" if outing.kind == "date" else "碰巧遇到",
                 max_score=MAX_SCORE if outing.kind == "date" else MAX_ENCOUNTER_SCORE,
             )),
             ChatMessage("user", "\n".join(lines)[-12000:]),
         ]
-        lease = self._config.lease()
         try:
-            llm: ChatLLM = lease.keys.memory_llm
-            answer = "".join([c async for c in llm.stream(prompt) if isinstance(c, str)])
+            read = await self._ask_json(prompt)
         except Exception:
             log.warning("summing up a day out failed", exc_info=True)
             return None
-        finally:
-            lease.release()
-        found = re.search(r"\{.*\}", answer, re.S)
-        if not found:
-            return None
-        try:
-            read = json.loads(found.group(0))
-        except ValueError:
-            return None
-        if not isinstance(read, dict) or not read.get("recap"):
+        if read is None or not read.get("recap"):
             return None
         kept: dict = {k: str(read.get(k) or "")[:300] for k in ("recap", "memory", "news", "moment")}
         score = read.get("score")
@@ -676,37 +629,10 @@ class Outings:
         self, outing: "Outing", character: Character, summary: dict, now: datetime
     ) -> None:
         """她离开时在冰箱上留下的一张便签（GLOSSARY.md「冰箱」）。"""
-        rules = (
-            "# 在冰箱上留一张便签\n"
-            "你刚从制作人的家里回来，走的时候在他的冰箱上贴了一张便签。\n"
-            f"今天发生的事：{summary.get('recap', '')}\n"
-            "- 便签的核心是关心他的生活：吃饭、睡觉、撬夜、天气、"
-            "身体、下次见面前要做的事——越具体越好，像真正记得他怎么过日子的人写的。\n"
-            "- 在关心之外，再少量表达一点你自己的情绪（不舍、开心、有点在意、"
-            "害羞——适可而止，一两句就够，别把它写成告白）。\n"
-            "- 只写 JSON：{\"note\": \"便签上那几行字，不超过 40 字，用你的口吻\", "
-            "\"message\": \"点开才看得到的整段，先叮嘱他的生活，"
-            "再带一点自己的心情，2~4 句\"}\n"
-            "- 一定要是**你写的**：用你自己的说话方式（口癖、对他的称呼、"
-            "句子长短、是不是爱开玩笑），带上你自己的习惯和生活里的细节"
-            "（工作、作息、平时在忙什么），让他一眼就能认出是你写的；"
-            "不要写成放之四海而皆准的祝福语。\n"
-            "- 别写接下来要约会的事。"
+        read = await self._ask_json(
+            [ChatMessage("system", occasions.fridge_note_rules(character.name, summary.get("recap", "")))]
         )
-        lease = self._config.lease()
-        try:
-            llm: ChatLLM = lease.keys.memory_llm
-            answer = "".join(
-                [c async for c in llm.stream([ChatMessage("system", rules)]) if isinstance(c, str)]
-            )
-        finally:
-            lease.release()
-        found = re.search(r"\{.*\}", answer, re.S)
-        if not found:
-            return
-        try:
-            read = json.loads(found.group(0))
-        except ValueError:
+        if read is None:
             return
         note = str(read.get("note") or "").strip()[:80]
         message = str(read.get("message") or "").strip()[:400]
@@ -717,22 +643,30 @@ class Outings:
             now.astimezone(UTC).isoformat(),
         )
 
+    async def _ask_json(self, prompt: list[ChatMessage]) -> dict | None:
+        """The JSON object the background model answers `prompt` with; None if it writes none."""
+        lease = self._config.lease()
+        try:
+            llm: ChatLLM = lease.keys.memory_llm
+            answer = "".join([c async for c in llm.stream(prompt) if isinstance(c, str)])
+        finally:
+            lease.release()
+        found = re.search(r"\{.*\}", answer, re.S)
+        if not found:
+            return None
+        try:
+            read = json.loads(found.group(0))
+        except ValueError:
+            return None
+        return read if isinstance(read, dict) else None
+
     async def played(self, user_id: str, character_id: str, day: str) -> bool:
         """Whether the day out of `day` was met."""
-        return await self._db.read(_outing_on, user_id, character_id, date.fromisoformat(day)) is not None
+        return await self._db.read(_met_on, user_id, character_id, date.fromisoformat(day), "date") is not None
 
     @staticmethod
     def closes(day: date, zone: ZoneInfo) -> datetime:
         return datetime.combine(day, CLOSES, zone)
-
-
-OUTING_SUMMARY = """下面是{name}和制作人今天{event}（{what}）时的全部对话。请整理成 JSON，只输出 JSON：
-{{"recap": "用{name}自己的口吻、第一人称写两三句，回顾今天的{event}：去了哪、印象最深的瞬间、心情",
-"memory": "第三人称一句话，以「{name}」开头，写她和制作人今天{event}的事和最重要的一两个细节，以后她能想起来",
-"news": "第三人称一句话，以「{name}」开头，写成别的偶像会听说的样子，只说大概，不写私密的细节",
-"moment": "以「{name}」开头的一句话，写今天对她来说最重要的一刻，给她写日记用",
-"score": 一个 -{max_score} 到 {max_score} 的整数，{name}对这次{event}有多满意：很开心、被好好对待是正数，被冷落、被惹生气是负数，普通就是 0 附近}}
-只写对话里真的发生过的事，不要编。不满意的时候，recap 和 moment 最多写到对制作人有一点小埋怨，不要写得更重。"""
 
 
 def _open(db: sqlite3.Connection) -> None:
@@ -764,18 +698,12 @@ def _row(row: sqlite3.Row | None) -> Outing | None:
     )
 
 
-def _outing_on(db: sqlite3.Connection, user_id: str, character_id: str, day: date) -> Outing | None:
+def _met_on(
+    db: sqlite3.Connection, user_id: str, character_id: str, day: date, kind: str
+) -> Outing | None:
     return _row(by_name(db).execute(
-        "SELECT * FROM outings WHERE user_id = ? AND character_id = ? AND day = ? AND kind = 'date'",
-        (user_id, character_id, day.isoformat()),
-    ).fetchone())
-
-
-def _encounter_on(db: sqlite3.Connection, user_id: str, character_id: str, day: date) -> Outing | None:
-    return _row(by_name(db).execute(
-        "SELECT * FROM outings WHERE user_id = ? AND character_id = ? AND day = ?"
-        " AND kind = 'encounter'",
-        (user_id, character_id, day.isoformat()),
+        "SELECT * FROM outings WHERE user_id = ? AND character_id = ? AND day = ? AND kind = ?",
+        (user_id, character_id, day.isoformat(), kind),
     ).fetchone())
 
 
@@ -785,18 +713,6 @@ def _encounters_on(db: sqlite3.Connection, user_id: str, day: date) -> int:
         (user_id, day.isoformat()),
     ).fetchone()
     return count
-
-
-def _start_encounter(
-    db: sqlite3.Connection, user_id: str, character_id: str, day: date, what: str, spot: str,
-    conversation_id: str, now: datetime, home_conversation_id: str,
-) -> None:
-    db.execute(
-        "INSERT OR IGNORE INTO outings (user_id, character_id, day, what, spot, conversation_id,"
-        " started_at, home_conversation_id, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'encounter')",
-        (user_id, character_id, day.isoformat(), what, spot, conversation_id,
-         now.astimezone(UTC).isoformat(), home_conversation_id),
-    )
 
 
 def _outing(db: sqlite3.Connection, user_id: str, outing_id: int) -> Outing | None:
@@ -814,16 +730,15 @@ def _active_in(db: sqlite3.Connection, conversation_id: str) -> Outing | None:
 
 
 def _start(
-    db: sqlite3.Connection, user_id: str, character_id: str, day: date, what: str,
-    spot: str | None, conversation_id: str, now: datetime, late: int, after_message: int,
-    home_conversation_id: str,
+    db: sqlite3.Connection, user_id: str, character_id: str, day: date, kind: str, what: str,
+    spot: str | None, conversation_id: str, now: datetime, late: int, home_conversation_id: str,
 ) -> None:
     db.execute(
-        "INSERT OR IGNORE INTO outings (user_id, character_id, day, what, spot, conversation_id,"
-        " started_at, late_minutes, after_message, home_conversation_id)"
+        "INSERT OR IGNORE INTO outings (user_id, character_id, day, kind, what, spot,"
+        " conversation_id, started_at, late_minutes, home_conversation_id)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (user_id, character_id, day.isoformat(), what, spot, conversation_id,
-         now.astimezone(UTC).isoformat(), late, after_message, home_conversation_id),
+        (user_id, character_id, day.isoformat(), kind, what, spot, conversation_id,
+         now.astimezone(UTC).isoformat(), late, home_conversation_id),
     )
 
 

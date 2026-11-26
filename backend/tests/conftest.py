@@ -467,3 +467,13 @@ def calls_while_cold(monkeypatch: pytest.MonkeyPatch) -> None:
     import eidolon.affinity
 
     monkeypatch.setattr(eidolon.affinity, "COLD_KEEPS_AWAY", False)
+
+
+@pytest.fixture(autouse=True)
+def the_originals_daily_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The original's daily tasks, for its tests: the same three each day, a draw each. This
+    fork's pool (`day_tasks`) is tested on its own (test_day_tasks)."""
+    import eidolon.day_tasks
+
+    monkeypatch.setattr(eidolon.day_tasks, "FIXED", ("one_turn", "one_gift", "ten_turns"))
+    monkeypatch.setattr(eidolon.day_tasks, "DRAWS", 1)

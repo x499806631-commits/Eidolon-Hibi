@@ -763,7 +763,7 @@ function ReachOutTiles({ board }: { board: Dashboard }) {
 }
 
 /**
- * 「好感度」里的「每日任务和成就」一小节：三项各做完几次，再是解锁的成就阶段、发出的抽奖次数、重置卡；
+ * 「好感度」里的「每日任务和成就」一小节：三项各做完几次，再是解锁的成就阶段、发出的抽奖次数、自选券；
  * 为空时（好感度关着、范围内也没人做完或解锁）不显示。
  */
 function TasksAndAchievementsTiles({ board }: { board: Dashboard }) {

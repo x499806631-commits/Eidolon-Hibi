@@ -13,7 +13,7 @@ import pytest
 
 from eidolon.characters import Character
 from eidolon.config import Settings
-from eidolon.engine import WANTS_TO_SEND_TRIP_PHOTO
+from eidolon.occasions import WANTS_TO_SEND_TRIP_PHOTO
 from eidolon.image_generation import generation_request, openai_request
 from eidolon.photo_prompt import GROUP_SIZE, group_prompt, read_tag
 from eidolon.schedules import TRIP_WITH_TWIST, Schedules, Slot
@@ -359,7 +359,7 @@ async def test_trying_a_day_out_has_the_producer_in_it_even_where_she_writes_no(
 
     await client.post("/api/trip-photos/date-now", json={"character_id": "mano"})
 
-    from eidolon.engine import WITH_YOU_THIS_TIME
+    from eidolon.occasions import WITH_YOU_THIS_TIME
 
     assert any(WITH_YOU_THIS_TIME.strip() in m.content for m in llm.prompts[-1])
     [request] = image.requests

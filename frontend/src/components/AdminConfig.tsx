@@ -13,7 +13,6 @@ import { ModelChoiceField } from "@/components/app/ModelChoiceField";
 import { EffortField, ExtraBodyField, useEffortHint } from "@/components/app/ReasoningEffortFields";
 import { OpenFormProvider, useOpenForm } from "@/components/admin/OpenForm";
 import { AdminSponsor } from "@/components/admin/AdminSponsor";
-import { ResetCardGrants } from "@/components/admin/ResetCardGrants";
 import { useSubmitCheck } from "@/components/admin/useSubmitCheck";
 import { AdminPrices } from "@/components/AdminPrices";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -124,9 +123,7 @@ export function AdminConfig({ initialTab }: { initialTab: ConfigTab }) {
             {CONFIG_TABS.map((name) => (
               <TabsContent key={name} value={name} keepMounted className="flex flex-col gap-6">
                 {TAB_ITEMS[name].map((item) => (
-                  <ItemCard key={item} name={item} config={config} onChange={setConfig}>
-                    {item === "affinity" && <ResetCardGrants isOn={isOn(config.affinity)} />}
-                  </ItemCard>
+                  <ItemCard key={item} name={item} config={config} onChange={setConfig} />
                 ))}
                 {name === "sponsor" && <AdminSponsor />}
                 {name === "prices" && <AdminPrices />}
@@ -171,11 +168,6 @@ function TabSelect({ tab, config, onChoose }: { tab: ConfigTab; config: Config; 
       </SelectContent>
     </Select>
   );
-}
-
-/** 好感度和礼物现在是否开着：配了判断模型，开关生效的值是打开。 */
-function isOn(item: Config["affinity"]): boolean {
-  return isAvailable(item) && item.effective.enabled === true;
 }
 
 /** 卡片的标题：标题本身是 h2（读屏可以按标题在卡之间跳），旁边可以跟一个状态 Badge。 */
@@ -302,8 +294,7 @@ function optionLabel(name: ItemName, field: string, option: string): string {
 }
 
 /**
- * 一项配置的卡。.env 没有配置的项只说明为什么不能改；其余见 AvailableItem。`children` 跟在卡里各个值的下面
- * （「好感度和礼物」的发重置卡）。
+ * 一项配置的卡。.env 没有配置的项只说明为什么不能改；其余见 AvailableItem。`children` 跟在卡里各个值的下面。
  */
 function ItemCard({
   name,

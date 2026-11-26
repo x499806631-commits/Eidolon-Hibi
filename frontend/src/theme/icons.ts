@@ -103,10 +103,8 @@ export { Keyboard as TypingIcon } from "lucide-react";
 // 导航栏（电脑）和 dock（手机）的三项。
 export { Gift as GiftIcon, MessageCircle as ConversationsIcon, Settings as SettingsIcon } from "lucide-react";
 
-// 礼物页：抽奖台的「抽一次」和抽到稀有礼物时插画角上的闪光；我的礼物的四个类别筛选；
-// 重置卡确认框里「现在的档位 → 信任」的箭头。
+// 礼物页：抽奖台的「抽一次」和抽到稀有礼物时插画角上的闪光；我的礼物的四个类别筛选。
 export { Sparkles as DrawIcon, Sparkles as RareIcon } from "lucide-react";
-export { ArrowRight as BecomesIcon } from "lucide-react";
 export { Cookie as FoodIcon, CupSoda as DrinkIcon, Flower2 as FlowerIcon, Gem as TrinketIcon } from "lucide-react";
 
 // 设置一级的十类（档案、记忆、统计、通话用 PhoneIcon、搭话、外观、自带密钥、登录与数据、数据包、关于）和「关于」上面的「赞赏」；「关于」里新标签页打开的链接行尾的外链图标。
@@ -153,6 +151,7 @@ export {
   Camera as PhotoTicketIcon,
   CalendarHeart as DateTicketIcon,
   HandHelping as FavorTicketIcon,
+  WandSparkles as ChoiceTicketIcon,
 } from "lucide-react";
 
 // 朗读（GLOSSARY.md「朗读」）：她消息旁的小喇叭，念的时候换成停。
@@ -180,4 +179,13 @@ export {
   Pencil as OtherActionIcon,
   ChevronDown as FoldOutingIcon,
   RefreshCw as RedrawStopIcon,
+} from "lucide-react";
+
+// 手机伴侣（扫码配对与设备管理）。
+export {
+  Smartphone as MobileCompanionIcon,
+  RefreshCw as RefreshCodeIcon,
+  Copy as CopyIcon,
+  Check as CheckIcon,
+  Download as DownloadApkIcon,
 } from "lucide-react";

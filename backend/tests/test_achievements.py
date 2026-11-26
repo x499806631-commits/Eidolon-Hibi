@@ -1,7 +1,7 @@
 """Achievements (GLOSSARY.md「成就」): what the user and the characters have done together,
 kept as it happens, each achievement's stages unlocked as its goals are reached, stage n
 giving n draw chances at once; and every stage of a character's own achievements unlocked,
-a reset card, once ever for her. Only what happens here while affinity and gifts are open
+a choice ticket (this fork, no reset cards), once ever for her. Only what happens here while affinity and gifts are open
 counts: a turn recorded, typed or in a call, a gift given; not what a data package brings,
 and deleting a past conversation takes nothing back. Driven through the backend's external
 API, with the clock moved."""
@@ -144,7 +144,7 @@ async def test_her_achievements_show_each_stage_its_goal_and_reward_and_the_tier
             {"goal": "intimate", "draws": 2, "unlocked_at": None},
         ],
     }
-    assert got["complete"] == {"completed_at": None, "reset_cards": 1}
+    assert got["complete"] == {"completed_at": None, "choices": 1}
 
 
 async def test_no_such_character_has_none(make_client: ClientFactory):
@@ -212,7 +212,7 @@ async def test_goals_raised_take_no_stage_back(
     assert (await state(client))["draws"] == before["draws"]
 
 
-async def test_every_stage_of_hers_unlocked_completes_her_with_a_reset_card_once_ever(
+async def test_every_stage_of_hers_unlocked_completes_her_with_a_choice_ticket_once_ever(
     make_client: ClientFactory, monkeypatch: pytest.MonkeyPatch
 ):
     clock = FakeClock()
@@ -230,20 +230,20 @@ async def test_every_stage_of_hers_unlocked_completes_her_with_a_reset_card_once
     again = await turns(client, conversation, 1)
 
     assert nearly is not None
-    assert nearly["complete"] == {"completed_at": None, "reset_cards": 1}
-    assert gift["rewarded"]["completed"] == [{"character_id": "mano", "reset_cards": 1}]
-    assert gift["rewarded"]["reset_cards"] == 1
+    assert nearly["complete"] == {"completed_at": None, "choices": 1}
+    assert gift["rewarded"]["completed"] == [{"character_id": "mano", "choices": 1}]
+    assert gift["rewarded"]["choices"] == 1
     assert complete is not None
     # Its card given, being complete gives none ever again.
     assert complete["complete"] == {
-        "completed_at": gift["rewarded"]["rewarded_at"], "reset_cards": 0
+        "completed_at": gift["rewarded"]["rewarded_at"], "choices": 0
     }
     # Complete again with a stage more, she gives no second card.
     assert again["rewarded"]["achievements"] == [
         {"achievement": "turns", "character_id": "mano", "stage": 2, "draws": 2}
     ]
     assert again["rewarded"]["completed"] == []
-    assert (await state(client))["reset_cards"] == 1
+    assert {"kind": "choice", "count": 1} in (await state(client))["tickets"]
 
 
 async def test_days_come_count_once_a_day_in_beijing_and_need_not_follow_one_another(

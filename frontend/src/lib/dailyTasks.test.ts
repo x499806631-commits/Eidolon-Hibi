@@ -23,9 +23,9 @@ describe("每日任务那一节", () => {
     expect(view.count).toBe("0/3");
     expect(view.renews).toBe("明天 00:00 换新");
     expect(view.rows).toEqual([
-      { id: "one_turn", name: "和角色有一个回合", isDone: false, progress: null, reward: "抽奖 ×1", action: "converse" },
-      { id: "one_gift", name: "送出一件礼物", isDone: false, progress: null, reward: "抽奖 ×1", action: null },
-      { id: "ten_turns", name: "和角色们一共有 10 个回合", isDone: false, progress: "0/10", reward: "抽奖 ×1", action: "converse" },
+      { id: "one_turn", name: "和一位偶像说句话", isDone: false, progress: null, reward: "抽奖 ×1", action: "converse" },
+      { id: "one_gift", name: "送出一份礼物", isDone: false, progress: null, reward: "抽奖 ×1", action: null },
+      { id: "ten_turns", name: "今天一共聊 10 句", isDone: false, progress: "0/10", reward: "抽奖 ×1", action: "converse" },
     ]);
   });
 

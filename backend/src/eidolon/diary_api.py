@@ -36,9 +36,11 @@ def add_diary_routes(app: FastAPI, backend: Backend) -> None:
     @app.post("/api/diary/{entry_id}/read")
     async def read_entry(user_id: UserId, entry_id: int) -> dict:
         try:
-            return await diary.read(user_id, entry_id)
+            entry = await diary.read(user_id, entry_id)
         except NotFound:
             raise HTTPException(404, "没有这一篇日记") from None
+        await backend.happenings.did(user_id, "diary_read")  # 每日任务（day_tasks）
+        return entry
 
     if backend.settings.dev_login:
 

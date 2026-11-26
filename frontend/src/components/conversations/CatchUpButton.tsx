@@ -15,25 +15,25 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { copy } from "@/i18n";
 import { toFailure, type Failure } from "@/lib/failure";
-import { askErrand, getErrandState, type ErrandDone, type ErrandState } from "@/lib/hazuki";
+import { dayTaskName } from "@/lib/dailyTasks";
+import { askCatchUp, getCatchUp, type CatchUpState, type CaughtUp } from "@/lib/hazuki";
 
-const t = copy.hazuki.errand;
+const t = copy.hazuki.catchUp;
 
 /**
- * 页首电话键左边的「拜托她」键（GLOSSARY.md「叶月的事务」）：只在她（七草叶月）的对话页出现。
- * 点开一个对话框，说清楚今天还差什么、要不要券，点「拜托她」她就替制作人把今天的每日任务全做完，
- * 并把她的那句吐槽显示在这里。她的好感满了不用券；没满用一张拜托券。
- * 今天的任务已经做完时按钮禁用。
+ * 页首电话键左边的「拜托叶月」键（GLOSSARY.md「叶月补领」）：只在她（七草叶月）的对话页出现。
+ * 点开一个对话框，写着昨天没做完哪几项、补上能拿几次抽奖、她要拿走哪件礼物；点「拜托她」她就补上，
+ * 并把她的吐槽显示在这里（也留在她的对话里）。昨天都做完了、今天补过了、背包空了时按钮禁用。
  */
-export function ErrandButton({ headerKey }: { headerKey: string }) {
-  const [state, setState] = useState<ErrandState | null>(null);
+export function CatchUpButton({ headerKey }: { headerKey: string }) {
+  const [state, setState] = useState<CatchUpState | null>(null);
   const [open, setOpen] = useState(false);
-  const [done, setDone] = useState<ErrandDone | null>(null);
+  const [done, setDone] = useState<CaughtUp | null>(null);
   const [asking, setAsking] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
 
   const refresh = useCallback(() => {
-    getErrandState().then(setState, () => setState(null));
+    getCatchUp().then(setState, () => setState(null));
   }, []);
 
   useEffect(refresh, [refresh]);
@@ -42,7 +42,7 @@ export function ErrandButton({ headerKey }: { headerKey: string }) {
     setAsking(true);
     setFailure(null);
     try {
-      setDone(await askErrand());
+      setDone(await askCatchUp());
       refresh();
     } catch (e) {
       setFailure(toFailure(e));
@@ -52,7 +52,7 @@ export function ErrandButton({ headerKey }: { headerKey: string }) {
   };
 
   const disabled = state === null || !state.can;
-  const tip = state?.done ? t.done : state?.free ? t.free : t.tip;
+  const tip = state?.done ? t.done : state && state.missed.length === 0 ? t.nothing : t.tip;
 
   return (
     <>
@@ -89,18 +89,21 @@ export function ErrandButton({ headerKey }: { headerKey: string }) {
                   {s.zh}
                 </p>
               ))}
-              <p className="text-meta text-muted-foreground">
-                {t.rewarded(done.draws, done.tickets)}
-              </p>
+              <p className="text-meta text-muted-foreground">{t.rewarded(done.draws, done.gift)}</p>
             </div>
           ) : (
-            <p className="text-body text-muted-foreground">
-              {state?.done
-                ? t.done
-                : state?.free
-                  ? t.free
-                  : t.needTicket(state?.tickets ?? 0)}
-            </p>
+            <div className="flex flex-col gap-2 text-body text-muted-foreground">
+              {state?.done ? (
+                <p>{t.done}</p>
+              ) : !state || state.missed.length === 0 ? (
+                <p>{t.nothing}</p>
+              ) : (
+                <>
+                  <p>{t.missed(state.missed.map(dayTaskName).join("、"), state.draws)}</p>
+                  <p>{state.gift ? t.takes(state.gift) : t.noGift}</p>
+                </>
+              )}
+            </div>
           )}
           <DialogFooter>
             {done ? (

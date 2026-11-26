@@ -101,20 +101,20 @@ describe("成就的一行", () => {
 });
 
 describe("集齐那一行", () => {
-  it("没集齐：空圈、「集齐」、「重置卡 ×1」", () => {
-    expect(completeRow({ completed_at: null, reset_cards: 1 })).toEqual({
+  it("没集齐：空圈、「集齐」、「自选券 ×1」", () => {
+    expect(completeRow({ completed_at: null, choices: 1 })).toEqual({
       isComplete: false,
       name: "集齐",
-      reward: "重置卡 ×1",
+      reward: "自选券 ×1",
     });
   });
 
-  it("重置卡已经给过、加了阶段又没集齐：右边不写", () => {
-    expect(completeRow({ completed_at: null, reset_cards: 0 })).toEqual({ isComplete: false, name: "集齐", reward: null });
+  it("自选券已经给过、加了阶段又没集齐：右边不写", () => {
+    expect(completeRow({ completed_at: null, choices: 0 })).toEqual({ isComplete: false, name: "集齐", reward: null });
   });
 
   it("集齐了：勾、「集齐了」、右边不写", () => {
-    expect(completeRow({ completed_at: AT, reset_cards: 1 })).toEqual({
+    expect(completeRow({ completed_at: AT, choices: 1 })).toEqual({
       isComplete: true,
       name: "集齐了",
       reward: null,
@@ -165,7 +165,7 @@ function hers({
       { id: "turns", progress: 120, stages: turns.map((at, i) => ({ goal: [10, 100][i], draws: i + 1, unlocked_at: at })) },
       { id: "gifts", progress: 3, stages: [{ goal: 1, draws: 1, unlocked_at: gifts }] },
     ],
-    complete: { completed_at: completedAt, reset_cards: 1 },
+    complete: { completed_at: completedAt, choices: 1 },
   };
 }
 
@@ -203,7 +203,7 @@ describe("礼物页那一小节", () => {
   it("送礼、抽奖返回里带着合起来的阶段：当场标成解锁，时刻是这次到账的，进度至少到它的门槛", () => {
     const rewarded = {
       draws: 1,
-      reset_cards: 0,
+      choices: 0,
       daily_tasks: [],
       achievements: [
         { achievement: "draws", character_id: null, stage: 1, draws: 1 },

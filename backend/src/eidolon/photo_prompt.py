@@ -466,8 +466,26 @@ HOME_TAGS: dict[str, tuple[tuple[str, ...], str]] = {
 """The producer's home's rooms (GLOSSARY.md「制作人的家」) as drawn: the tags, and a sentence on
 where the things the user will set out in it stand."""
 
-HOME_NEGATIVE = ", ".join((NEGATIVE_PROMPT, "1girl", "1boy", "person", "people", "text", "watermark"))
-"""A room's picture shows no one."""
+HOME_NEGATIVE = ", ".join((
+    NEGATIVE_PROMPT,
+    "1girl", "1boy", "person", "people", "human", "character",
+    "face", "eyes", "hair", "portrait", "close-up", "hands",
+    "text", "watermark",
+))
+"""A room's or outing stop's picture shows no one."""
+
+_HUMAN_STYLE_CLAUSE = re.compile(
+    r"(?:^|,\s*)(?:[0-9.]+::)?[^,:]*(?:facial|face|hair|skin|anatomy|hands?|eyes?|portrait|1girl|1boy|character)[^,]*(?:::)?" ,
+    re.IGNORECASE,
+)
+
+
+def _scenery_style(style: str) -> str:
+    """Strip character/face/hair/anatomy clauses from `style` so scenery prompts never draw giant faces."""
+    if not style:
+        return ""
+    cleaned = _HUMAN_STYLE_CLAUSE.sub("", style)
+    return re.sub(r",\s*,+", ", ", cleaned).strip(" ,")
 
 
 def home_prompt(room: str, style: str = "") -> ImagePrompt:
@@ -475,14 +493,16 @@ def home_prompt(room: str, style: str = "") -> ImagePrompt:
     landscape, by day (the browser darkens it for the evening and the night), in the art
     style `style`."""
     tags, sentence = HOME_TAGS[room]
-    positive = ("background dataset", "no humans", "scenery", *_styled(style), *tags, sentence, *_finish(style, ""))
-    return ImagePrompt(", ".join(positive), _negative(HOME_NEGATIVE, style), GROUP_SIZE)
+    sc_style = _scenery_style(style)
+    positive = ("background dataset", "2::no humans, scenery, empty scene::", *_styled(sc_style), *tags, sentence, *_finish(sc_style, ""))
+    return ImagePrompt(", ".join(positive), _negative(HOME_NEGATIVE, sc_style), GROUP_SIZE)
 
 def outing_prompt(tags: str, style: str = "") -> ImagePrompt:
     """The prompts a stop's background on a day out (GLOSSARY.md「约会」) is generated from:
     the place drawn by `tags`, no one in it, landscape, in the art style `style`."""
-    positive = ("background dataset", "no humans", "scenery", *_styled(style), tags, *_finish(style, ""))
-    return ImagePrompt(", ".join(positive), _negative(HOME_NEGATIVE, style), GROUP_SIZE)
+    sc_style = _scenery_style(style)
+    positive = ("background dataset", "2::no humans, scenery, empty scene::", *_styled(sc_style), tags, *_finish(sc_style, ""))
+    return ImagePrompt(", ".join(positive), _negative(HOME_NEGATIVE, sc_style), GROUP_SIZE)
 
 
 SCENE_MARK = " || "

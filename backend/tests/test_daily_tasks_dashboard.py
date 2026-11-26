@@ -27,8 +27,8 @@ def settings(settings: Settings) -> Settings:
     return replace(settings, admins=frozenset({ADMIN}), judge=FAKE_JUDGE, affinity_and_gifts=True)
 
 
-def done(one_turn: int = 0, one_gift: int = 0, ten_turns: int = 0, warm_day: int = 0) -> dict:
-    return {"one_turn": one_turn, "one_gift": one_gift, "ten_turns": ten_turns, "warm_day": warm_day}
+def done(one_turn: int = 0, one_gift: int = 0, ten_turns: int = 0) -> dict:
+    return {"one_turn": one_turn, "one_gift": one_gift, "ten_turns": ten_turns}
 
 
 async def test_the_section_counts_each_task_done_over_the_range(

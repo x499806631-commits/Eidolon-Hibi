@@ -77,7 +77,9 @@ from eidolon.speech_api import add_speech_routes
 from eidolon.read_aloud_api import add_read_aloud_routes
 from eidolon.home_api import add_home_routes
 from eidolon.badges_api import add_badge_routes
+from eidolon.day_tasks_api import add_day_task_routes
 from eidolon.map_api import add_map_routes
+from eidolon.mobile_api import add_mobile_routes
 from eidolon.relations_api import add_relation_routes
 from eidolon.outing_api import add_outing_routes
 from eidolon.voice_settings_api import add_voice_settings_routes
@@ -454,6 +456,7 @@ def create_app(backend: Backend) -> FastAPI:
     add_relation_routes(app, backend)
     add_outing_routes(app, backend)
     add_badge_routes(app, backend)
+    add_day_task_routes(app, backend)
     add_voice_settings_routes(app, backend)
     add_schedule_routes(app, backend)
     add_appeal_routes(app, backend.appeals)
@@ -464,6 +467,7 @@ def create_app(backend: Backend) -> FastAPI:
     add_data_package_routes(app, backend)
     add_stats_routes(app, backend)
     add_service_status_routes(app, backend.service_status)
+    add_mobile_routes(app, backend)
 
     @app.get("/api/ice-servers")
     async def ice_servers(

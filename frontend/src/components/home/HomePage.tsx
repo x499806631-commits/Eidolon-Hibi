@@ -9,6 +9,7 @@ import { useDirectory, useWide } from "@/components/conversations/ConversationDi
 import { Button } from "@/components/ui/button";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { copy } from "@/i18n";
+import { didToday } from "@/lib/dailyTasks";
 import { photoImageUrl } from "@/lib/api";
 import { hasUnseen } from "@/lib/conversationList";
 import { unreadDiary } from "@/lib/diary";
@@ -50,6 +51,8 @@ const NEWS_THINGS = ["mailbox", "diary", "shelf", "phone"] as const;
  * 提示条说它是什么、有没有新的、点了会怎样；点了去对应的页，相框打开相册，窗户拉窗帘。
  */
 export function HomePage() {
+  // 今天能做点什么（GLOSSARY.md「每日任务」）：来这一页看过就算
+  useEffect(() => void didToday("view_home"), []);
   const [home, setHome] = useState<HomeState | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [shelf, setShelf] = useState<ShelfItem[]>([]);

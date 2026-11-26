@@ -2347,7 +2347,7 @@ describe("LiveConversation: the list", () => {
 describe("LiveConversation: rewards", () => {
   const oneTurn: Rewarded = {
     draws: 1,
-    reset_cards: 0,
+    choices: 0,
     daily_tasks: ["one_turn"],
     achievements: [],
     completed: [],
@@ -2393,7 +2393,7 @@ describe("LiveConversation: the trophy", () => {
   const at = "2026-10-20T08:00:00+00:00";
   const unlocked = (...achievements: Rewarded["achievements"]): Rewarded => ({
     draws: achievements.reduce((n, a) => n + a.draws, 0),
-    reset_cards: 0,
+    choices: 0,
     daily_tasks: [],
     achievements,
     completed: [],

@@ -35,6 +35,7 @@ TICKET_NAMES: dict[str, str] = {
     "photo": "拍照券",
     "date": "邀约券",
     "favor": "拜托券",
+    "choice": "自选券",
 }
 """How each kind of ticket is named when the browser or she speaks of it."""
 WEIGHTS: dict[TicketKind, int] = {"favor": 2}

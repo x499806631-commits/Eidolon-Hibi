@@ -1,6 +1,6 @@
 """The dashboard's「每日任务和成就」section (GLOSSARY.md「看板」「成就」): over the dashboard's
 range, how many achievements' stages were unlocked, the draw chances they gave (stage n gives
-n), and the reset cards characters complete gave. Each stage unlocked and each character
+n), and the choice tickets characters complete gave. Each stage unlocked and each character
 complete has an activity record of its own, written once it is rewarded, counting as no turn,
 no active user and nothing in the trend. The section shows where the daily tasks' does.
 
@@ -28,8 +28,8 @@ def settings(settings: Settings) -> Settings:
     return replace(settings, admins=frozenset({ADMIN}), judge=FAKE_JUDGE, affinity_and_gifts=True)
 
 
-def unlocked(stages: int = 0, draws: int = 0, reset_cards: int = 0) -> dict:
-    return {"stages": stages, "draws": draws, "reset_cards": reset_cards}
+def unlocked(stages: int = 0, draws: int = 0, choices: int = 0) -> dict:
+    return {"stages": stages, "draws": draws, "choices": choices}
 
 
 async def test_the_section_counts_stages_unlocked_their_draws_and_characters_complete(
@@ -52,7 +52,7 @@ async def test_the_section_counts_stages_unlocked_their_draws_and_characters_com
 
     assert day == unlocked(stages=1, draws=3)
     # Turns' stages 1, 2 and 3, gifts' stage 1; complete once, not again with a stage more.
-    assert week == unlocked(stages=4, draws=7, reset_cards=1)
+    assert week == unlocked(stages=4, draws=7, choices=1)
 
 
 async def test_two_turns_at_once_reaching_a_goal_count_its_stage_once(

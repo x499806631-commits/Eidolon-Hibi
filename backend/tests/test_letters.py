@@ -84,10 +84,10 @@ async def test_she_knows_of_her_letters_for_two_weeks_and_whether_he_read_them(
     await send_turn(client, conversation.id, "又看了一遍")
     read = context_of(llm.prompts[-1])
 
-    assert "一封平时的信，正文开头是「好冷呀」；他还没看" in unread
+    assert "一封平时的信，正文开头是「好冷呀」；制作人还没看" in unread
     assert "「啊」" not in unread  # Kogane's, not hers
     assert "还没到的信" not in unread
-    assert "他已经看过了" in read
+    assert "制作人已经看过了" in read
 
     clock.advance(days=15)
     await send_turn(client, conversation.id, "好久不见")

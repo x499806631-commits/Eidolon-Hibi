@@ -16,20 +16,21 @@ import { Spinner } from "@/components/ui/spinner";
 import { copy } from "@/i18n";
 import { askMakeUp, askWake } from "@/lib/favors";
 import { getGiftState, type GiftCharacter } from "@/lib/gifts";
-import { askErrand, getErrandState, type ErrandDone, type ErrandState } from "@/lib/hazuki";
+import { dayTaskName } from "@/lib/dailyTasks";
+import { askCatchUp, getCatchUp, type CatchUpState, type CaughtUp } from "@/lib/hazuki";
 import { toFailure, type Failure } from "@/lib/failure";
 
 const t = copy.hazuki.panel;
 const HER = "hazuki";
 
 /**
- * 叶月券点开的三合一面板（GLOSSARY.md「叶月券」）：代做今天的三件每日任务、叫起床、托人和好。
+ * 叶月券点开的三合一面板（GLOSSARY.md「叶月券」）：补上昨天的每日任务（GLOSSARY.md「叶月补领」）、叫起床、托人和好。
  * 她的好感满了，这三样都不用券、不用礼物；其他拜托（换称呼、结拜、办聚会）仍然走礼物页的流程。
  */
 export function HazukiPanel({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const [errand, setErrand] = useState<ErrandState | null>(null);
+  const [errand, setErrand] = useState<CatchUpState | null>(null);
   const [characters, setCharacters] = useState<GiftCharacter[]>([]);
-  const [done, setDone] = useState<ErrandDone | null>(null);
+  const [done, setDone] = useState<CaughtUp | null>(null);
   const [busy, setBusy] = useState<"errand" | "wake" | "make_up" | null>(null);
   const [said, setSaid] = useState<string[]>([]);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -38,7 +39,7 @@ export function HazukiPanel({ open, onOpenChange }: { open: boolean; onOpenChang
   const [target, setTarget] = useState("");
 
   const refresh = useCallback(() => {
-    getErrandState().then(setErrand, () => setErrand(null));
+    getCatchUp().then(setErrand, () => setErrand(null));
     getGiftState().then(
       (state) => {
         setCharacters(state.characters);
@@ -66,7 +67,7 @@ export function HazukiPanel({ open, onOpenChange }: { open: boolean; onOpenChang
     setSaid([]);
     try {
       if (what === "errand") {
-        setDone(await askErrand());
+        setDone(await askCatchUp());
         refresh();
       } else if (what === "wake") {
         await askWake(HER, at, days, []);
@@ -99,7 +100,7 @@ export function HazukiPanel({ open, onOpenChange }: { open: boolean; onOpenChang
                 {s.zh}
               </p>
             ))}
-            <p className="text-meta text-muted-foreground">{t.rewarded(done.draws, done.tickets)}</p>
+            <p className="text-meta text-muted-foreground">{copy.hazuki.catchUp.rewarded(done.draws, done.gift)}</p>
           </div>
         )}
         {said.map((line) => (
@@ -111,7 +112,11 @@ export function HazukiPanel({ open, onOpenChange }: { open: boolean; onOpenChang
         <div className="flex flex-col gap-4">
           <section className="flex flex-col gap-2 rounded-2xl border px-4 py-3">
             <p className="text-body font-medium">{t.errand.title}</p>
-            <p className="text-meta text-muted-foreground">{t.errand.note}</p>
+            <p className="text-meta text-muted-foreground">
+              {errand && errand.missed.length > 0
+                ? copy.hazuki.catchUp.missed(errand.missed.map(dayTaskName).join("、"), errand.draws)
+                : t.errand.note}
+            </p>
             <Button
               className="self-start"
               disabled={busy !== null || !errand?.can}

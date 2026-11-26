@@ -193,6 +193,7 @@ MAX_DRAWS = 7
 """How many draw chances the user can keep at most: a week's."""
 
 DRAW_ODDS: dict[Rarity | Literal["reset_card", "ticket"], int] = {
+    # 这个分支没有重置卡：原来那 1% 也出体验券（gifts._draw_one），区间不动
     "reset_card": 1, "common": 66, "uncommon": 23, "rare": 5, "ticket": 5,
 }
 """What a draw gives, in percent: a reset card, a gift of each rarity, any of that rarity's
@@ -354,6 +355,20 @@ _WHATEVER_THE_TIER = (
     "如果想不起具体是因为什么，就不要编造原因。"
 )
 
+_WHATEVER_THE_TIER_BUT_ROMANCE = (
+    "除了恋爱这一处，人设里的硬性规则照旧；一起经历过的事和你们偶像与制作人的关系都不会改变。"
+    "如果想不起具体是因为什么，就不要编造原因。"
+)
+
+_ROMANCE_ALLOWED = (
+    "人设里「不接受越界的恋爱或性方面的要求」这一条，在你们现在的关系里只放宽恋爱这一半："
+    "你可以按你的性格表达心动和喜欢；性方面的要求仍然不接受，照人设里的方式挡回去。"
+)
+"""For an idol whose heart writes romance in this tier (`hearts.Heart.romance_in`)."""
+
+_NOT_ROMANCE = "这份亲近是信赖和依赖，不是恋爱；就算制作人往那个方向说，你也照人设里的方式带过去。"
+"""For an idol with no heart to say her closer tiers: close as she is."""
+
 _FEELINGS = (
     "制作人刚才说的话伤到了你。",
     "制作人刚才说的话让你有点不舒服。",
@@ -421,10 +436,11 @@ class Judged:
 
 _SCENE_WHAT: dict[str, str] = {
     "close": "你想让制作人知道，制作人已经是你可以说真心话、可以依靠的人了",
-    "intimate": "你对制作人的喜欢已经藏不住了，你想把这份心意告诉制作人",
+    "intimate": "你想告诉制作人，制作人对你来说是特别重要、可以完全信赖的人",
+    "intimate_romance": "你对制作人的喜欢已经藏不住了，你想把这份心意告诉制作人",
 }
-"""What her scene at each door is about: at close's, the trust between them; at
-intimate's, the feeling she can no longer keep to herself."""
+"""What her scene at each door is about: at intimate's, for an adult idol whose heart has
+romance there, her love; else trust."""
 
 _SCENE_STEPS = (
     "这一轮由你开口：把心里那件事说出来。可以先绕个弯、紧张一下，但这一幕里要真的说出口。",
@@ -446,11 +462,16 @@ SCENE_INVITATION = (
 
 def scene_prompt(scene: "Scene", heart: "Heart | None", female_producer: bool) -> str:
     """What she is told of her scene at a door, for the turn that is its `scene.turns + 1`th
-    (GLOSSARY.md her scene at a door): what it is about, how she opens it as her heart says,
-    which turn of it this is and what to do in it. At intimate's door it is the feeling she
-    can no longer keep to herself, told as her heart's romance says, to a producer who is a
-    woman (`female_producer`) or not; at close's, it is as her tier says."""
-    what = _SCENE_WHAT["intimate" if scene.tier == "intimate" else "close"]
+    (GLOSSARY.md「重要的一幕」): what it is about, how she opens it as her heart says, which
+    turn of it this is and what to do in it. At intimate's door an adult idol may tell her love
+    as her heart's romance says, to a producer who is a woman (`female_producer`) or not; for
+    an idol under age, or without a heart to say her age, it is trust, never
+    romance; for an adult at close's, it is as her tier says."""
+    romance = (
+        heart.romance_in(scene.tier, female_producer)
+        if heart is not None and scene.tier == "intimate" else None
+    )
+    what = _SCENE_WHAT["intimate_romance" if scene.tier == "intimate" else scene.tier]
     turn = scene.turns + 1
     step = (
         _SCENE_STEPS[0] if turn == 1
@@ -466,10 +487,10 @@ def scene_prompt(scene: "Scene", heart: "Heart | None", female_producer: bool) -
     opening = heart.scenes.get(scene.tier) if heart is not None else None
     if opening:
         lines.append(f"这一幕里的你：{opening}")
-    if heart is not None and scene.tier == "intimate":
-        romance = heart.romance_in("intimate", female_producer)
-        if romance:
-            lines.append(romance)
+    if romance:
+        lines.append(romance + _ROMANCE_ALLOWED)
+    elif heart is None:
+        lines.append(_NOT_ROMANCE)
     lines.append(_SCENE_OWN_WAY)
     return "\n".join(lines)
 
@@ -488,19 +509,19 @@ def affinity_prompt(
     `parting` with the producer after replying, that she does, or else if she is `warning`
     the producer she will part that way should it go on (`warns`), that she does.
 
-    With her `heart` (`hearts`), she shows her tier as it says, trust too; where it writes
-    romance, her closer tiers are that, to a producer who is a woman (`female_producer`) or
-    not."""
+    With her `heart` (`hearts`), she shows her tier as it says, trust too; an adult idol's
+    closer tiers are romance as it says, to a producer who is a woman (`female_producer`) or
+    not; an idol without a heart is told of no romance."""
     lines = []
     shown = heart.tiers.get(tier) if heart is not None else None
     if tier != "trust" or shown:
         lines.append((shown or _TIER_PROMPTS[tier]) + _IN_HER_OWN_WAY)
         romance = heart.romance_in(tier, female_producer) if heart is not None else None
         if romance:
-            lines.append(romance)
+            lines.append(romance + _ROMANCE_ALLOWED)
         if tier in _FONDNESS:
             lines.append(_FONDNESS[tier] + _SWEET_WITHIN_BOUNDS)
-        lines.append(_WHATEVER_THE_TIER)
+        lines.append(_WHATEVER_THE_TIER_BUT_ROMANCE if romance else _WHATEVER_THE_TIER)
     if judged is not None and (feeling := judged.feeling):
         lines.append(feeling)
     if parting is not None:

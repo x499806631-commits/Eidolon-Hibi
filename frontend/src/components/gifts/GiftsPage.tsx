@@ -16,7 +16,6 @@ import { DrawDialog, type Drawing } from "@/components/gifts/DrawDialog";
 import { GivenToast, type GivenNotice } from "@/components/gifts/GivenToast";
 import { GivePanel, type Giving } from "@/components/gifts/GivePanel";
 import { MY_GIFTS_ID, MyGifts } from "@/components/gifts/MyGifts";
-import { ResetCards } from "@/components/gifts/ResetCards";
 import { FavorDialog } from "@/components/gifts/FavorDialog";
 import { TicketDialog } from "@/components/gifts/TicketDialog";
 import { Tickets } from "@/components/gifts/Tickets";
@@ -34,7 +33,7 @@ import {
 } from "@/lib/achievements";
 import { ApiError, type Character } from "@/lib/api";
 import { arrange } from "@/lib/conversationList";
-import { dailyTasksView, withDone } from "@/lib/dailyTasks";
+import { dailyTasksView, swapTask, withDone, type DailyTaskAction } from "@/lib/dailyTasks";
 import { toFailure, type Failure } from "@/lib/failure";
 import {
   chosenFirst,
@@ -47,7 +46,6 @@ import {
   getGiftState,
   giveGift,
   givenNote,
-  spendResetCard,
   type DrawResult,
   type GiftInfo,
   type GiftsFor,
@@ -72,12 +70,23 @@ const NONE: ReadonlySet<string> = new Set();
 /**
  * 礼物页（DESIGN.md「礼物页」）：导航栏右边整块一栏，内容最宽 `max-w-3xl`、居中，手机和电脑同一个版式。
  * 上面是抽奖台，下面「每日任务」一节（「去对话」去对话列表，「挑一件」滚到我的礼物）、「成就」一小节（合起来的四个；
- * 解锁晚于进这一页前看过的那几行带点，离开这一页记成看过），有重置卡时再下面一条重置卡条，有体验券时再下面一块体验券（点「使用」弹出用券的框），最后「我的礼物」；点一件（或单抽结果上的「送给谁…」）拉出送礼面板，
+ * 解锁晚于进这一页前看过的那几行带点，离开这一页记成看过），有券时再下面一块体验券（点「使用」弹出用券的框），最后「我的礼物」；点一件（或单抽结果上的「送给谁…」）拉出送礼面板，
  * 送出后面板收起、底部出提示，页面不跳走。好感度和礼物没开放时整页是「礼物暂时没有开放」，「礼物」照样留在导航里；
- * 抽奖、送礼或用重置卡时才知道没开放（收到「没开放」的 409）也切成这样。
+ * 抽奖、送礼时才知道没开放（收到「没开放」的 409）也切成这样。
  * 从对话页跳来（`pick`）时页首下面一条「给{角色名}挑一件礼物」：点哪件礼物，面板里都已选好她、排在第一个，
  * 送出的礼物和别处送的一样记进她的当前对话；点 ✕ 取消预选，地址里的也去掉。地址里的角色不存在时当作没有预选。
  */
+/** 每日任务旁边那个键去哪儿（「挑一件」是滚到我的礼物，不在这里）。 */
+const TASK_PLACES: Record<Exclude<DailyTaskAction, "pick">, string> = {
+  converse: "/conversations",
+  map: "/home/map",
+  letters: "/letters",
+  diary: "/diary",
+  keepsakes: "/keepsakes",
+  home: "/home",
+  calendar: "/calendar",
+};
+
 export function GiftsPage({ pick }: { pick: GiftsFor | null }) {
   const [state, setState] = useState<GiftState | null>(null);
   const [catalog, setCatalog] = useState<GiftInfo[] | null>(null);
@@ -106,7 +115,7 @@ export function GiftsPage({ pick }: { pick: GiftsFor | null }) {
   if (!pick && dropped !== null) setDropped(null);
   const chosen = pick && pick.to !== dropped ? characters?.find((c) => c.id === pick.to) : undefined;
   const giftsById = useMemo(() => new Map((catalog ?? []).map((g) => [g.id, g])), [catalog]);
-  // 所有角色（隐藏了的也在），顺序和对话列表一样：重置卡确认框照这个顺序列，送给谁时预选的她排第一。
+  // 所有角色（隐藏了的也在），顺序和对话列表一样：送给谁时预选的她排第一。
   const arranged = useMemo(() => {
     const all = characters ?? [];
     return arrange(all, latest, { preferences, keep: all.map((c) => c.id) }).rows.map((row) => row.character);
@@ -223,18 +232,6 @@ export function GiftsPage({ pick }: { pick: GiftsFor | null }) {
     }
   }
 
-  /** 用一张重置卡；拉回了谁、还剩几张都从重新读的状态里来，抽奖台、重置卡条和送礼面板里的档位一起刷新。 */
-  async function spendCard() {
-    setFailure(null);
-    try {
-      await spendResetCard();
-    } catch (e) {
-      // 没开放切成未开放；没有卡了、确认框打开期间她们自己回到了信任，在页上方说，卡没有扣。
-      failed(e);
-    }
-    getGiftState().then(applyGiftState, (e) => setFailure(toFailure(e)));
-  }
-
   // 没开放时没有下次，抽奖台和「还没有礼物」也不显示。
   const nextDraw = state?.next_draw_at ? nextDrawText(state.next_draw_at, new Date(), timeZone) : "";
 
@@ -275,11 +272,17 @@ export function GiftsPage({ pick }: { pick: GiftsFor | null }) {
                 )}
                 justDone={justDone}
                 onAction={(action) => {
-                  if (action === "converse") go("/conversations");
-                  else
+                  if (action === "pick")
                     document
                       .getElementById(MY_GIFTS_ID)
                       ?.scrollIntoView({ behavior: isReducedMotion ? "auto" : "smooth", block: "start" });
+                  else go(TASK_PLACES[action]);
+                }}
+                onSwap={(taskId) => {
+                  swapTask(taskId).then(
+                    (daily_tasks) => setState((s) => s && { ...s, daily_tasks }),
+                    (e) => setFailure(toFailure(e)),
+                  );
                 }}
               />
             )}
@@ -290,16 +293,14 @@ export function GiftsPage({ pick }: { pick: GiftsFor | null }) {
               />
             )}
             <BadgesSection />
-            {state.reset_cards > 0 && (
-              <ResetCards
-                count={state.reset_cards}
-                resettable={state.resettable}
-                characters={arranged}
-                onUse={spendCard}
-              />
-            )}
             {state.tickets.length > 0 && (
-              <Tickets tickets={state.tickets} onUse={setUsing} onDiary={() => go("/diary")} />
+              <Tickets
+                tickets={state.tickets}
+                choosable={state.choosable}
+                onUse={setUsing}
+                onDiary={() => go("/diary")}
+                onChosen={() => void getGiftState().then(applyGiftState, () => {})}
+              />
             )}
             {state.backpack.length > 0 ? (
               <MyGifts backpack={state.backpack} catalog={catalog} onGive={(held) => startGiving(held.gift)} />
@@ -358,15 +359,13 @@ export function GiftsPage({ pick }: { pick: GiftsFor | null }) {
   );
 }
 
-/** 抽完以后的礼物状态：剩下的次数，抽到的礼物叠进背包（按目录的顺序），重置卡另计，这次解锁的合起来的阶段标上。 */
+/** 抽完以后的礼物状态：剩下的次数，抽到的礼物叠进背包（按目录的顺序），券另计，这次解锁的合起来的阶段标上。 */
 function withDrawn(state: GiftState, result: DrawResult, catalog: GiftInfo[]): GiftState {
   const counts = new Map(state.backpack.map((b) => [b.gift_id, b.count]));
-  let cards = state.reset_cards;
   const tickets = new Map(state.tickets.map((h) => [h.kind, h.count]));
   for (const d of result.drawn) {
     if (d.kind === "gift") counts.set(d.gift_id, (counts.get(d.gift_id) ?? 0) + 1);
-    else if (d.kind === "ticket") tickets.set(d.ticket, (tickets.get(d.ticket) ?? 0) + 1);
-    else cards += 1;
+    else tickets.set(d.ticket, (tickets.get(d.ticket) ?? 0) + 1);
   }
   const backpack = catalog.flatMap((g) => {
     const count = counts.get(g.id);
@@ -376,7 +375,6 @@ function withDrawn(state: GiftState, result: DrawResult, catalog: GiftInfo[]): G
     ...state,
     draws: result.draws,
     backpack,
-    reset_cards: cards,
     tickets: TICKET_KINDS.flatMap((kind) => {
       const count = tickets.get(kind);
       return count ? [{ kind, count }] : [];

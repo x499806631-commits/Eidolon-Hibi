@@ -67,7 +67,7 @@ export function AchievementsPanel({
   );
 }
 
-/** 「集齐」那一行：没集齐是空圈、「集齐」和「重置卡 ×1」，集齐了是勾和「集齐了」。 */
+/** 「集齐」那一行：没集齐是空圈、「集齐」和「自选券 ×1」，集齐了是勾和「集齐了」。 */
 function CompleteLine({ her, isUnseen }: { her: HerAchievements; isUnseen: boolean }) {
   const row = completeRow(her.complete);
   const Icon = row.isComplete ? SuccessIcon : TaskOpenIcon;

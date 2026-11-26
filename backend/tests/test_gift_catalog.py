@@ -172,13 +172,9 @@ def test_repository_gifts_each_have_their_illustration_and_nothing_else_is_there
     assert {id: w for id, w in wrong.items() if w} == {}
 
 
-def test_the_reset_card_illustration_is_sized_as_the_gifts_are():
-    """The reset card is no gift, but it is drawn beside them in a draw's results, and has
-    no icon to fall back on either; the CREDITS aside, nothing else is there."""
-    folder = REPO_ILLUSTRATIONS.parent / "reset-card"
-
-    assert {p.name for p in folder.iterdir()} == {"reset-card.webp", "CREDITS.md"}
-    assert _oversized(folder / "reset-card.webp") is None
+def test_the_reset_card_illustration_is_gone():
+    """This fork took reset cards out, their illustration with them."""
+    assert not (REPO_ILLUSTRATIONS.parent / "reset-card").exists()
 
 
 def _oversized(path: Path) -> tuple[tuple[int, int], int] | None:

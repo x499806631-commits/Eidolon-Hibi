@@ -9,7 +9,7 @@ from datetime import UTC, date, datetime, time
 import httpx
 
 from eidolon.config import Settings
-from eidolon.engine import WANTS_TO_GREET_ON_DATE, WANTS_TO_SAY_WAITING
+from eidolon.occasions import WANTS_TO_GREET_ON_DATE, WANTS_TO_SAY_WAITING
 from tests.conftest import ClientFactory
 from tests.fakes import FakeBackgroundLLM, FakeClock, FakeLLM, context_of
 from tests.test_delete_account import user_id

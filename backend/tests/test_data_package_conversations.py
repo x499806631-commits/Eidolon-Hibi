@@ -171,7 +171,7 @@ async def test_conversations_move_to_another_deployment_as_they_were(
     affinity = await there.get("/api/characters/mano/affinity")
     assert affinity.json()["tier"] == "trust"
     gifts, friends = (await there.get("/api/gifts")).json(), (await friend.get("/api/gifts")).json()
-    assert (gifts["backpack"], gifts["reset_cards"]) == ([], 0)
+    assert (gifts["backpack"], gifts["tickets"]) == ([], [])
     assert gifts["draws"] == friends["draws"]
     # The newest of each of hers is her current one, to go on in.
     for character in ("mano", "kogane"):

@@ -11,12 +11,21 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
   const { search } = new URL(request.url);
   const url = `${BACKEND_URL}/api/${path.map(encodeURIComponent).join("/")}${search}`;
   const headers = new Headers();
-  for (const name of ["content-type", "cookie", "origin", "x-timezone", "if-none-match"]) {
+  for (const name of [
+    "content-type",
+    "cookie",
+    "origin",
+    "x-timezone",
+    "if-none-match",
+    "authorization",
+    "access-control-request-method",
+    "access-control-request-headers",
+  ]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
 
-  const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  const hasBody = request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS";
   const init: RequestInit & { duplex?: "half" } = {
     method: request.method,
     headers,
@@ -38,6 +47,12 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
     "retry-after",
     "content-disposition",
     "content-length",
+    "access-control-allow-origin",
+    "access-control-allow-methods",
+    "access-control-allow-headers",
+    "access-control-expose-headers",
+    "access-control-max-age",
+    "vary",
   ]) {
     const value = res.headers.get(name);
     if (value) out.set(name, value);
@@ -45,9 +60,19 @@ async function forward(request: Request, { params }: { params: Promise<{ path: s
   // fetch hands on a compressed body decompressed, no longer the length the backend gave
   if (res.headers.has("content-encoding")) out.delete("content-length");
   for (const cookie of res.headers.getSetCookie()) out.append("set-cookie", cookie);
-  // a 304 has no body, and Response refuses one for it
-  return new Response(res.status === 304 ? null : res.body, { status: res.status, headers: out });
+  // 204 and 304 have no body, and Response refuses one for them
+  return new Response(res.status === 204 || res.status === 304 ? null : res.body, {
+    status: res.status,
+    headers: out,
+  });
 }
 
 export const dynamic = "force-dynamic";
-export { forward as GET, forward as POST, forward as PUT, forward as PATCH, forward as DELETE };
+export {
+  forward as GET,
+  forward as POST,
+  forward as PUT,
+  forward as PATCH,
+  forward as DELETE,
+  forward as OPTIONS,
+};

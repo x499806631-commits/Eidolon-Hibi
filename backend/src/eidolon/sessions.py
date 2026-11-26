@@ -24,6 +24,45 @@ SESSION_COOKIE = "eidolon_session"
 
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+_MOBILE_CORS_HEADERS = "Authorization, Content-Type, X-Timezone, If-None-Match"
+_MOBILE_CORS_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+_MOBILE_CORS_EXPOSE = "Retry-After, ETag, Content-Disposition"
+_MOBILE_PAIR_REDEEM_PATH = "/api/mobile/pair/redeem"
+
+
+def bearer_token(request: Request) -> str | None:
+    """The Bearer session token carried in `Authorization`, or None if absent or malformed."""
+    raw = request.headers.get("authorization")
+    if not raw:
+        return None
+    scheme, _, rest = raw.partition(" ")
+    if scheme.lower() != "bearer":
+        return None
+    token = rest.strip()
+    return token or None
+
+
+def mobile_cors_origin(origin: str | None) -> str | None:
+    """Whether `origin` is a local Capacitor WebView or mobile dev origin allowed for CORS."""
+    if not origin:
+        return None
+    if origin in {"https://localhost", "http://localhost", "capacitor://localhost"}:
+        return origin
+    parts = urlsplit(origin)
+    if parts.scheme in {"http", "https"} and parts.hostname in _LOCAL_HOSTS:
+        return origin
+    return None
+
+
+def _apply_mobile_cors(response: Response, origin: str) -> Response:
+    response.headers["Access-Control-Allow-Origin"] = origin
+    response.headers["Access-Control-Expose-Headers"] = _MOBILE_CORS_EXPOSE
+    vary = response.headers.get("Vary")
+    if not vary:
+        response.headers["Vary"] = "Origin"
+    elif "origin" not in {part.strip().lower() for part in vary.split(",")}:
+        response.headers["Vary"] = f"{vary}, Origin"
+    return response
 
 
 def set_session_cookie(response: Response, token: str, settings: Settings) -> None:
@@ -60,34 +99,67 @@ def origin_allowed(origin: str | None, signed_in: bool, settings: Settings) -> b
 def session_middleware(
     settings: Settings,
 ) -> Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]:
-    """Refuses requests that change something from other origins, and renews the cookie
-    of a session that was renewed while answering the request."""
+    """Refuses requests that change something from other origins, serves mobile CORS
+    preflights for `/api/*`, and renews the cookie of a browser session that was renewed
+    while answering the request."""
 
     async def middleware(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        if request.method not in _SAFE_METHODS and not origin_allowed(
-            request.headers.get("origin"), SESSION_COOKIE in request.cookies, settings
+        origin = request.headers.get("origin")
+        is_api = request.url.path.startswith("/api/")
+        cors_origin = mobile_cors_origin(origin) if is_api else None
+
+        if request.method == "OPTIONS" and cors_origin is not None:
+            preflight = Response(status_code=204)
+            preflight.headers["Access-Control-Allow-Origin"] = cors_origin
+            preflight.headers["Access-Control-Allow-Methods"] = _MOBILE_CORS_METHODS
+            preflight.headers["Access-Control-Allow-Headers"] = _MOBILE_CORS_HEADERS
+            preflight.headers["Access-Control-Max-Age"] = "86400"
+            preflight.headers["Vary"] = "Origin"
+            return preflight
+
+        has_bearer = bearer_token(request) is not None
+        has_cookie = SESSION_COOKIE in request.cookies
+        is_mobile_redeem = (
+            request.url.path == _MOBILE_PAIR_REDEEM_PATH
+            and not has_cookie
+            and cors_origin is not None
+        )
+
+        if (
+            request.method not in _SAFE_METHODS
+            and not has_bearer
+            and not is_mobile_redeem
+            and not origin_allowed(origin, has_cookie, settings)
         ):
-            return JSONResponse({"detail": "请求来自其他网站，已拒绝"}, status_code=403)
+            refused = JSONResponse({"detail": "请求来自其他网站，已拒绝"}, status_code=403)
+            return _apply_mobile_cors(refused, cors_origin) if cors_origin else refused
+
         response = await call_next(request)
         if (token := getattr(request.state, "renewed_session", None)) is not None:
             set_session_cookie(response, token, settings)
+        if cors_origin is not None:
+            _apply_mobile_cors(response, cors_origin)
         return response
 
     return middleware
 
 
 async def session_user(request: Request) -> User | None:
-    """The user whose session the request's cookie carries, if any; renews the session
-    (and, through the session middleware, the cookie) now and then."""
+    """The user whose session the request carries (via `Authorization: Bearer` first,
+    otherwise the browser cookie); renews the session now and then. Bearer requests ignore
+    cookies completely and never emit `Set-Cookie`."""
     backend: "Backend" = request.app.state.backend
-    token = request.cookies.get(SESSION_COOKIE)
-    session = await backend.store.use_session(token, backend.clock()) if token else None
+    if (token := bearer_token(request)) is not None:
+        session = await backend.store.use_session(token, backend.clock())
+        return session.user if session is not None else None
+    cookie_token = request.cookies.get(SESSION_COOKIE)
+    session = await backend.store.use_session(cookie_token, backend.clock()) if cookie_token else None
     if session is None:
         return None
     if session.renewed:
-        request.state.renewed_session = token
+        request.state.renewed_session = cookie_token
     return session.user
 
 

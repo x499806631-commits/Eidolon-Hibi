@@ -15,9 +15,9 @@ from tests.conftest import ClientFactory
 from tests.fakes import FAKE_JUDGE, FakeClock, FakeLLM, FakeServiceClients, level
 from tests.test_affinity import keep, status
 from tests.test_conversation_events import record
+from tests.test_delete_account import user_id
 from tests.test_daily_tasks import state, tasks
 from tests.test_gift_giving import CAKE, backpack, catalog, draw_them, give, holding  # noqa: F401
-from tests.test_reset_cards import USE, holding_cards, kept
 from tests.test_text_turn import send_turn, start_conversation
 
 REPLY = ["<ja>はい</ja><zh>好的</zh>"]
@@ -77,16 +77,11 @@ async def test_a_gift_whose_daily_tasks_fail_to_be_kept_is_not_given(
     assert (await state(client))["daily_tasks"]["tasks"] == tasks()
 
 
-async def test_a_reset_card_that_fails_to_bring_her_back_is_still_the_users(
-    make_client: ClientFactory, settings: Settings
-):
-    clock = FakeClock()
-    client = await holding_cards(make_client, clock, 1)
-    keep(settings.database_path, "producer", 25, clock.now)
-    failing(settings.database_path, "affinities", on="UPDATE")
-
-    with pytest.raises(sqlite3.IntegrityError):
-        await client.post(USE)
-
-    assert (await state(client))["reset_cards"] == 1
-    assert kept(settings.database_path, "mano") == (25, False)
+def kept(database: Path, character: str) -> tuple[float, bool]:
+    """The producer's affinity with the character as kept, and whether in a cooldown."""
+    with sqlite3.connect(database) as db:
+        value, cooling = db.execute(
+            "SELECT value, cooling FROM affinities WHERE user_id = ? AND character_id = ?",
+            (user_id(database, "producer"), character),
+        ).fetchone()
+    return value, bool(cooling)

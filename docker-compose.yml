@@ -19,7 +19,7 @@ services:
       BACKEND_URL: http://backend:8000
       EIDOLON_STAND_ASSETS_URL: ${EIDOLON_STAND_ASSETS_URL:-}
     ports:
-      - "127.0.0.1:3000:3000"
+      - "${EIDOLON_BIND_HOST:-0.0.0.0}:3000:3000"
     depends_on:
       - backend
     restart: unless-stopped

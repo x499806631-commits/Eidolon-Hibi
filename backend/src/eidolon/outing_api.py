@@ -120,7 +120,10 @@ def add_outing_routes(app: FastAPI, backend: Backend) -> None:
 
     @app.post("/api/outings/{outing_id}/end")
     async def end(user_id: UserId, outing_id: int) -> dict:
-        return (await outings.end(user_id, outing_id)).shown()
+        ended = await outings.end(user_id, outing_id)
+        if ended.kind == "encounter":
+            await backend.happenings.did(user_id, "encounter")  # 每日任务（day_tasks）
+        return ended.shown()
 
     @app.get("/api/outings/background/{spot}/{stop}")
     async def background(user_id: UserId, spot: str, stop: str) -> Response:

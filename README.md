@@ -1,3 +1,116 @@
+# Eidolon Hibi
+
+一份 Eidolon 的二次创作 fork：把「线上聊天」扩展成「能面对面待在一起」。
+
+上游项目：[Sallyn0225/eidolon-sc](https://github.com/Sallyn0225/eidolon-sc) · 许可证：AGPL-3.0。
+本仓库是它之上的改动，**不含**官方素材、语料与声音样本。
+
+![status](https://img.shields.io/badge/license-AGPL--3.0-blue)
+
+---
+
+## 这个 fork 多了什么
+
+- **约会与偶遇的语音**：她的每句话都可以念出来；你也可以**直接说话**代替打字——
+  麦克风全程开着、停顿即断句；她出声时不收音，避免把她自己的话当成你说的。没配语音就退回纯文字。
+- **制作人的家**：地图上的新地点。好感满 100 才能约她来，单站、气氛更近、触摸可用
+  （多一处「胸口」），而且**这场约会好感只增不减**。
+- **冰箱便签**：她走时在冰箱上留一张便签——以关心你的生活为主，按她的性格写。
+  冰箱上最多五张、点开看全文；**所有来过家里的人都看得到彼此的便签**，她可能在聊天里提起。
+- **通知中心**：对话页首的铃铛汇总未读的来信与日记（时间混排、红点、点开即已读并跳转），
+  公告单独一个小喇叭。
+- **约会当天的日记上锁**：那一天的日记整篇要用日记钥匙才能打开。
+- **每日任务**：每天三个、可换一次、有自选券；漏掉的可以让她「补领」。
+- **出图画风**：统一成 galgame CG 风格（可在配置里换）。
+
+上面这些之外，引擎本身也被拆开了：叶月的发言、她的自主发言（照片／约会／偶遇）、
+借模型钥匙的记录流程各自独立成模块，`engine.py` 只留对话引擎。
+
+## 快速开始（Docker）
+
+```bash
+cp .env.example .env          # 按需填写；什么都不填也能跑纯文字版
+docker compose up -d --build
+# 打开 http://127.0.0.1:3000
+```
+
+默认用开发登录（`.env` 里的 `EIDOLON_DEV_LOGIN=1`），只适合本机自己玩；
+对外部署请按 [`docs/deploy.md`](docs/deploy.md) 配好登录方式与反代。
+
+## 可选的服务（都能不配）
+
+| 想要 | 需要配 | 不配的后果 |
+|---|---|---|
+| 她说话有声音 | `FISH_AUDIO_API_KEY` + `FISH_AUDIO_VOICE_ID`（或用本地 GPT-SoVITS） | 只有文字 |
+| 你能对着麦克风说话 | `STT_PROVIDER` + 对应 key（Soniox / 阿里百炼） | 只能打字 |
+| 照片与背景图 | `NOVELAI_API_KEY`（或兼容接口） | 用纯色占位，不画图 |
+| 她「记得」原作剧情 | 语料 + 向量化 key（见下） | 回答更泛、细节少 |
+
+语音识别还额外要求 `EIDOLON_PROXY_SERVICES` 里包含 `stt`（或直连）。
+
+## 语料：不随仓库分发，自己拉
+
+剧情数据按 [ADR-0003](docs/adr/0003-corpus-and-voices-stay-private.md) 不进仓库。
+它来自**公开**的两个来源：
+
+```bash
+# 1) 汉化剧情（公开仓库）
+git clone --depth 1 https://github.com/ShinyGroup/SCTranslationData.git corpus/SCTranslationData
+
+# 2) 同步进数据库（首次会补齐镜像上缺的原文剧情，约 1~2 小时；之后每次几分钟）
+docker compose exec backend eidolon story sync
+```
+
+细节见 [`docs/configuration.md`](docs/configuration.md) 的「Story corpus」一节与
+[ADR-0004](docs/adr/0004-untranslated-episodes-from-shinycolorsdb-mirror.md)。
+
+## 本地音色（可选）
+
+想用自己跑的 [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) 而不是云端声音时，
+在 `local-voices/` 里放每位偶像 3–10 秒的参考音频与对应文本，格式见
+[`docs/configuration.md`](docs/configuration.md) 的「本地语音」。用 Fish Audio 时不需要这个目录。
+
+## 角色与内容
+
+- `characters/` 下是角色配置：`characters.toml`、`sheets/`（她的性格与说话方式）、
+  `hearts/`（她在意什么、每个好感档怎么说话）、`facts/`（设定资料整理）。
+- 这些内容是同人性质的整理，**角色与素材的权利属于其各自的权利方**；请勿用于商业用途。
+- 本项目**不附带**任何官方素材、语料库或声音样本。
+
+## 目录
+
+```
+backend/     FastAPI + pipecat 后端（含 tests/）
+frontend/    Next.js 前端（含 tests/）
+characters/  角色配置
+docs/        GLOSSARY、DESIGN、配置、部署、ADR
+deploy/      Dockerfile 与入口脚本
+scripts/     运维脚本
+corpus/      语料（空，自行准备）
+local-voices/ 本地音色（空，自行准备）
+```
+
+## 文档
+
+- [`DESIGN.md`](DESIGN.md) —— 设计说明（为什么这么做）
+- [`GLOSSARY.md`](GLOSSARY.md) —— 名词表（每个概念在代码里叫什么）
+- [`docs/configuration.md`](docs/configuration.md) —— 全部配置项
+- [`docs/deploy.md`](docs/deploy.md) —— 部署与运维
+- [`docs/adr/`](docs/adr) —— 架构决策记录
+
+## 许可证
+
+AGPL-3.0，沿用上游。见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+本项目是粉丝作品，与权利方无关联，也不代表其立场。
+
+---
+
+## 上游 README（原文）
+
+下面是上游 Eidolon 的说明，本 fork 沿用其主体设计。
+
+---
+
 <div align="center">
 
 # 幻灵日比 · Eidolon Hibi

@@ -57,13 +57,14 @@ def gift_drawn(id: str) -> dict:
     return {"kind": "gift", "gift_id": id}
 
 
-CARD_DRAWN = {"kind": "reset_card"}
+CARD_DRAWN = {"kind": "ticket", "ticket": "liked_gift"}
+"""This fork has no reset cards: the 1% they were drawn at gives a ticket."""
 
 
 @pytest.mark.parametrize(
     ("numbers", "drawn"),
     [
-        ((RESET_CARD,), CARD_DRAWN),
+        ((RESET_CARD, FIRST), CARD_DRAWN),
         ((COMMON, FIRST), gift_drawn("cake")),
         ((66, FIRST), gift_drawn("cake")),
         ((UNCOMMON, FIRST), gift_drawn("cocoa")),
@@ -110,7 +111,7 @@ async def test_drawing_them_all_uses_every_chance_and_what_they_give_stacks_in_t
     clock = FakeClock()
     client = make_client(
         FakeLLM(), clock=clock,
-        random=FakeRandom(UNCOMMON, FIRST, COMMON, FIRST, RESET_CARD, UNCOMMON, FIRST),
+        random=FakeRandom(UNCOMMON, FIRST, COMMON, FIRST, RESET_CARD, FIRST, UNCOMMON, FIRST),
     )
     await state(client)
     clock.advance(days=3)
@@ -126,7 +127,7 @@ async def test_drawing_them_all_uses_every_chance_and_what_they_give_stacks_in_t
     assert after["backpack"] == [
         {"gift_id": "cake", "count": 1}, {"gift_id": "cocoa", "count": 2},
     ]
-    assert (after["draws"], after["reset_cards"]) == (0, 1)
+    assert (after["draws"], after["tickets"]) == (0, [{"kind": "liked_gift", "count": 1}])
 
 
 async def test_a_draw_first_gives_the_chances_due(make_client: ClientFactory):
@@ -168,7 +169,7 @@ async def test_closed_a_draw_is_refused_saying_so_and_what_was_had_is_kept_for_w
     make_client: ClientFactory, settings: Settings
 ):
     clock = FakeClock()
-    await draw(make_client(FakeLLM(), clock=clock, random=FakeRandom(RESET_CARD)))
+    await draw(make_client(FakeLLM(), clock=clock, random=FakeRandom(RESET_CARD, FIRST)))
     clock.advance(days=1)
     await draw(make_client(FakeLLM(), clock=clock, random=FakeRandom(RARE, FIRST)))
     clock.advance(days=1)
@@ -183,7 +184,7 @@ async def test_closed_a_draw_is_refused_saying_so_and_what_was_had_is_kept_for_w
     assert res.status_code == 409
     assert res.json()["gifts_closed"] is True
     assert reopened["backpack"] == [{"gift_id": "plush", "count": 1}]
-    assert (reopened["draws"], reopened["reset_cards"]) == (1, 1)
+    assert (reopened["draws"], reopened["tickets"]) == (1, [{"kind": "liked_gift", "count": 1}])
 
 
 async def test_deleting_the_user_deletes_their_backpack(

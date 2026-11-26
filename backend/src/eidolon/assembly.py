@@ -22,6 +22,7 @@ with fakes; the deployer's chat, memory and judge models only ever by passing in
 closes only what `build` made, in the order that lets what is still running finish.
 """
 
+import sqlite3
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
@@ -43,12 +44,6 @@ from eidolon.characters import Character, load_characters
 from eidolon.gift_catalog import Gift, check_liked_gifts, gifts_path, load_gift_catalog
 from eidolon.gifts import Gifts
 from eidolon.happenings import Happenings
-from eidolon.engine import (
-    UNLOCK_RULES,
-    WANTS_TO_BRING_TICKETS,
-    WANTS_TO_SAY_UNLOCKED,
-    ticket_delivery_rules,
-)
 from eidolon.hot_words import hot_words
 from eidolon.housekeeping import keep_tidy
 from eidolon.loop_lag import watch_the_loop
@@ -77,6 +72,8 @@ from eidolon.outfit_tags import OutfitTags
 from eidolon.trip_photos import Dates, TripPhotos
 from eidolon.relations import Relations
 from eidolon.badges import Badges
+from eidolon.hazuki import Hazuki
+from eidolon.day_tasks import Need, Needs
 from eidolon.outing import Outings
 from eidolon.voices import GptSovits, load_local_voices
 from eidolon.favors import Favors
@@ -196,6 +193,8 @@ class Backend:
     """The days out met (GLOSSARY.md「约会」), and running into them (「偶遇」)."""
     badges: Badges
     """Each user's titles (GLOSSARY.md「称号」)."""
+    hazuki: Hazuki
+    """The office clerk teasing the producer once a day (GLOSSARY.md「叶月的吐槽」)."""
     relations: Relations
     """How the characters stand with each other, and word of mouth (GLOSSARY.md「关系表」)."""
     dates: Dates
@@ -497,43 +496,16 @@ def build(
         random or secure_random, promises,
         tickets.available(settings, features, lambda: config.image_generator() is not None),
     )
-    happenings = Happenings(database, clock, lambda: config.affinity_on, gifts, activity)
+    happenings = Happenings(
+        database, clock, lambda: config.affinity_on, gifts, activity,
+        _day_task_needs(settings, features),
+    )
     engine = ConversationEngine(
         database, store, characters, gift_catalog, memories, titles, clock, retrieval,
         lambda: config.history_turns, world, affinities, config.affinity_judge(), photos,
         happenings, special_days, weather, promises, config.promise_judge(), web,
         config.search_judge(), experiences, schedules=schedules, features=features,
     )
-    async def deliver_tickets(user_id: str, kinds: list[str], about: str | None) -> None:
-        """叶月把每日任务换来的券送上门（GLOSSARY.md「叶月券」）：不看她有没有对话、不看搭话开关。"""
-        lease = config.lease()
-        try:
-            await engine.hazuki_says(
-                user_id,
-                ticket_delivery_rules(kinds, about, characters),
-                WANTS_TO_BRING_TICKETS,
-                lease.keys.chat_llm,
-                fallback="这是今天换来的券，收好了哦～",
-            )
-            await engine.hazuki_card(user_id, kinds)
-        finally:
-            lease.release()
-
-    engine.on_tickets_rewarded(deliver_tickets)
-
-    async def announce_unlock(user_id: str) -> None:
-        """第一次满 100 时她主动来说一声（GLOSSARY.md「叶月券」）。"""
-        lease = config.lease()
-        try:
-            await engine.hazuki_says(
-                user_id, UNLOCK_RULES, WANTS_TO_SAY_UNLOCKED, lease.keys.chat_llm,
-                fallback="制作人这段时间辛苦了，以后有事就直接找我吧～",
-            )
-        finally:
-            lease.release()
-
-    engine.on_hazuki_unlocked(announce_unlock)
-    happenings.on_hazuki_unlocked(announce_unlock)
     own_keys = OwnKeys(
         own_llm_service, config, activity, speech, exempting=lambda: config.exempting_keys,
         image_service=own_images,
@@ -637,6 +609,13 @@ def build(
 
     engine.on_recorded(look_for_badges)
     config.on_change(gifts.notice)
+    # 七草叶月（这个分支）：送券、第一次满好感时来说一声、补领时的吐槽、每天第一次来时的调侃
+    hazuki = Hazuki(
+        database, clock, store, characters, engine, config, features, reach_outs.switch_of
+    )
+    engine.on_tickets_rewarded(hazuki.bring_tickets)
+    engine.on_hazuki_unlocked(hazuki.say_unlocked)
+    happenings.on_hazuki_unlocked(hazuki.say_unlocked)
     return Backend(
         settings=settings,
         database=database,
@@ -693,6 +672,7 @@ def build(
         relations=relations,
         outings=outings,
         badges=badges,
+        hazuki=hazuki,
         _closers=closers,
     )
 
@@ -755,3 +735,19 @@ def _pass_word(
     keepsakes.on_given(keepsake_given)
     trip_photos.on_invited(date_planned)
     favors.on_together(together)
+
+
+def _day_task_needs(settings: Settings, features: Features) -> Needs:
+    """What a user has on of what the daily tasks need (`day_tasks.Needs`, this fork)."""
+
+    def needs(db: sqlite3.Connection, user_id: str) -> set[Need]:
+        on: dict[Need, bool] = {
+            "letters": settings.letters and features.read_on(db, user_id, "letters"),
+            "diary": settings.diary and features.read_on(db, user_id, "diary"),
+            "schedules": settings.schedules and features.read_on(db, user_id, "schedules"),
+            "keepsakes": settings.keepsakes and features.read_on(db, user_id, "keepsakes"),
+            "calls": True,
+        }
+        return {k for k, v in on.items() if v}
+
+    return needs

@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { copy } from "@/i18n";
+import { didToday } from "@/lib/dailyTasks";
 import type { Character } from "@/lib/api";
 import {
   byPlace,
@@ -55,6 +56,8 @@ type Mode = "now" | "dates";
  * 一起做什么先填好），手上的邀约券有几张写在页首。
  */
 export function MapPage() {
+  // 今天能做点什么（GLOSSARY.md「每日任务」）：来这一页看过就算
+  useEffect(() => void didToday("view_map"), []);
   const { characters, go } = useDirectory();
   const isWide = useWide();
   const timeZone = useProducerTimezone();

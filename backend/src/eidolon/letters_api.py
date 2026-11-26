@@ -69,9 +69,11 @@ def add_letter_routes(app: FastAPI, backend: Backend) -> None:
     @app.post("/api/letters/{letter_id}/read")
     async def read_letter(user_id: UserId, letter_id: int) -> dict:
         try:
-            return await shown(user_id, await store.read_letter(user_id, letter_id, clock()))
+            letter = await shown(user_id, await store.read_letter(user_id, letter_id, clock()))
         except NotFound:
             raise HTTPException(404, "没有这封信") from None
+        await backend.happenings.did(user_id, "letter_read")  # 每日任务（day_tasks）
+        return letter
 
     if backend.settings.dev_login:
 

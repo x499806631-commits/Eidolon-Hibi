@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { copy } from "@/i18n";
+import { didToday } from "@/lib/dailyTasks";
 import type { Character } from "@/lib/api";
 import { toFailure, type Failure } from "@/lib/failure";
 import {
@@ -39,6 +40,8 @@ const FILL_POLL_MS = 5000;
  * 打开柜子就算都看过了。
  */
 export function KeepsakesPage() {
+  // 今天能做点什么（GLOSSARY.md「每日任务」）：来这一页看过就算
+  useEffect(() => void didToday("view_keepsakes"), []);
   const [cabinet, setCabinet] = useState<Cabinet | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [idol, setIdol] = useState<string>(ALL);

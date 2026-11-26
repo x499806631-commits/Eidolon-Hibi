@@ -263,6 +263,8 @@ def available_features(backend: Backend) -> list[Feature]:
         "promises": True,
         "weather": backend.weather is not None,
         "word_of_mouth": True,
+        "hazuki_teasing": "hazuki" in backend.characters,
+        "tuned_prompts": True,
     }
     return [f for f in FEATURES if has[f]]
 

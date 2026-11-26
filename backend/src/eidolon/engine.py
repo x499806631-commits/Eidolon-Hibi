@@ -165,7 +165,6 @@ from eidolon.reply_format import (
     format_reply,
 )
 from eidolon.retrieval import RECALL_STORY_TOOL, Retrieval, Retrieved
-from eidolon.tickets import TICKET_NAMES
 from eidolon.store import (
     Conversation,
     ConversationEnded,
@@ -480,7 +479,7 @@ def _narration(event: ConversationEvent, gift_catalog: Mapping[str, Gift]) -> st
     if event.kind == "ticket":
         card = json.loads(event.note or "{}")
         kinds = "、".join(card.get("tickets") or []) or "券"
-        return f"你把今天的{kinds}送到制作人手里了，他就收下了。"
+        return f"你把今天的{kinds}送到制作人手里了，制作人就收下了。"
 
     if event.kind == "outing":
         card = json.loads(event.note or "{}")
@@ -557,7 +556,7 @@ def asmr_rules(voiced_by: FishAudioModel | None) -> str:
 - 声音放得很轻、很慢，像凑在耳边小声说话；句子短一些，一次只说一两句。
 {whisper}
 - 聊什么都可以，和平时打电话一样，接着制作人的话说；只是说话的方式变得轻柔。
-- 制作人说想睡了，就轻轻跟他说晚安。
+- 制作人说想睡了，就轻轻跟制作人说晚安。
 - 你还是你自己：照你的性格和说话方式来。
 - 轻声说话也照回复格式来：<ja> 里只有日语，不要在日语后面接着用中文再说一遍，中文只写在 <zh> 字幕里。"""
 
@@ -576,167 +575,19 @@ where what retrieval finds would be."""
 
 WANTS_TO_REACH_OUT = "（制作人这会儿没在和你说话。你想先给他发几句。）"
 
-PHOTO_RULES = """# {title}
-{situation}
-在回复的最前面、第一个 <ja> 之前写一个照片标签，一行一栏：
-<photo>
-shot: selfie 或 other（别人帮你拍）
-framing: portrait、upper body、cowboy shot、full body 选一个；自拍只能选 portrait 或 upper body
-place: 2–4 个英文 tag，写这里是什么地方、室内还是室外、时段或天气、光线{place}
-outfit: {outfit}
-action: 2–4 个英文 tag，你的动作、表情
-{others}{you}scene: 一句简短的英文，写画面怎么摆：谁在画面哪一边、看着哪里、手里拿着什么、背景里有什么
-words: （可以不写）照片里真的会有的字，一个完整的词或短语，日语或英语都可以，越短越稳，最好四个字以内，例如招牌、站名
-words_on: 有 words 时写这段字在哪里，英文短语
-note: 一句中文，写这是一张什么样的照片，只给你自己回看
-</photo>
-- scene 和 tag 只写画面里真的有的东西：不用比喻，不写否定（不想要的就别提），左右写成画面的左右（on the left side of the picture），颜色用纯颜色词（red、pink，不用 peach、brick red 这种带着东西的颜色名）。
-- 不写发色、瞳色、发型、身材，也不写画风或画师；{nobody}
-- 照片只有全年龄的内容。
-- 标签后面用 <ja><zh> 写一到两段：{talk}照你的性格和口吻。
-- 不说要给他打电话。"""
-"""How she is to send the producer a photo unasked, or asked with a ticket: what for
-(`title`, `situation`), and what to tell of it."""
-
-OUTFIT_FREE = "1–4 个英文 tag，你穿的衣服"
-WITH_YOU = """you: 制作人今天也在。想和他一起留个纪念、把他也拍进去，就写 yes，再加 1–3 个英文 tag 写他在照片里做什么（例如 yes, standing next to you, peace sign）；只拍你们就写 no。他的样子不用写
-"""
-"""What she is told of having the producer in the photo, where they were there with her."""
-WITH_YOU_THIS_TIME = """you: 制作人今天也在，这次把他也拍进去：写 yes，再加 1–3 个英文 tag 写他在照片里做什么（例如 yes, standing next to you, peace sign）。他的样子不用写
-"""
-"""What she is told where the producer is to be in the photo this time."""
-ALONE = "照片里只有你一个人。"
-
-
-def photo_rules(
-    title: str, situation: str, talk: str, *, place: str = "", outfit: str = OUTFIT_FREE,
-    others: str = "", nobody: str = ALONE, you: str = "",
-) -> str:
-    """`PHOTO_RULES` for one kind of photo she sends; with `you` (`WITH_YOU`), where the
-    producer was there and may be in it."""
-    return PHOTO_RULES.format(
-        title=title, situation=situation, place=place, outfit=outfit, others=others,
-        you=you, nobody=nobody, talk=talk,
-    )
-
-
-TRIP_PHOTO_SITUATION = "你今天在{where}出外景，现在是空下来的一会儿。{together}你想给制作人发一张这里的照片，再说几句。"
-"""What she is told of her trip, sending a photo from it (GLOSSARY.md「外景照片」)."""
-
-TRIP_PHOTO_TOGETHER = "和你一起来的有{names}，照片可以是你一个人的，也可以是和她们的合照。"
-TRIP_PHOTO_ALL_TOGETHER = "和你一起来的有{names}，这次拍一张和她们的合照（group 写 yes）。"
-
-TRIP_PHOTO_OTHERS = """group: 和她们的合照写 yes，只拍你自己写 no
-others: 合照时每个人分开写，用括号里的英文名开头、斜杠隔开，各 2–4 个英文 tag，写她穿什么、在做什么，大家的衣服和动作要不一样，例如 hiori: navy coat, holding camera / meguru: yellow hoodie, waving
-合照要拍得近一点，大家的脸才看得清：两个人 framing 最远写 cowboy shot，三个人以上写 upper body，不要拍全身远景；scene 里写大家挨着站、凑在一起
-"""
-"""What she is told of the others on the trip with her."""
-
-WANTS_TO_SEND_TRIP_PHOTO = "（制作人这会儿没在和你说话。你想给他发一张外景的照片。）"
-
-WANTS_TO_SEND_ASKED_PHOTO = "（制作人用拍照券拜托你拍一张照片。）"
-
-DATE_ACCEPT_RULES = """# 邀约
-制作人用邀约券约你{when}一起{what}。照你的性格和你们现在的关系回应他：可以开心、害羞、嘴硬，但你会去。可以说说你期待什么、想穿什么、想先做什么。
-- 用 <ja><zh> 写一到两段。
-- 不发照片，也不说要给他打电话。"""
-"""How she answers the producer's invitation (GLOSSARY.md「邀约」)."""
-
-WANTS_TO_ANSWER_DATE = "（制作人刚刚约你出去。）"
-
-DATE_AFTER_SITUATION = "今天下午你和制作人一起{what}，刚刚分开回到家。"
-"""What she is told, back from it (GLOSSARY.md「邀约」)."""
-
-WANTS_TO_TAKE_OUTING_PHOTO = "（制作人举起手机，说要和你拍一张合照。）"
-WANTS_TO_SAY_WAITING = "（约好的时间到了，你已经到了约会的地方。你想给制作人发几句。）"
-WANTS_TO_GREET_ENCOUNTER = "（你碰巧遇到了制作人，他就在你面前。你先开口。）"
-WANTS_TO_GREET_ON_DATE = "（制作人刚刚到了约会的地方，就在你面前。你先开口。）"
-WANTS_TO_TALK_MISSED_DATE = "（今天约好的约会，制作人一直没有来。你想给他发几句。）"
-WANTS_TO_TALK_AFTER_DATE = "（今天和制作人一起出去回来了。制作人这会儿没在和你说话。你想先给他发几句。）"
-
-HAZUKI = "hazuki"
-"""The office clerk's id (GLOSSARY.md「叶月券」)."""
-
-WANTS_TO_BRING_TICKETS = (
-    "（今天制作人的每日任务做出了成绩，你今天顺路把换来的券给他送过去。你先开口。）"
-)
-"""Told her as she brings the ticket the day's tasks earned."""
-
-WANTS_TO_SAY_UNLOCKED = (
-    "（制作人这段时间一直很努力，你对他的好感已经满了。你想主动来找他，告诉他以后有事可以找你。）"
-)
-"""Told her as she first finds him close enough for the ticket that asks her anything."""
-
-UNLOCK_RULES = (
-    "# 可以找我帮忙了\n"
-    "你和制作人的关系走到了最亲近的地方，你手里的事务员工牌从今天起可以一直借给他用。\n"
-    "- 用 <ja><zh> 写一到两段：告诉他为了这么努力的制作人，你想奖励他；以后换称呼、叫起床、"
-    "托人去和好、替你做完当天的每日任务，都可以直接找你，不用券也不用礼物。\n"
-    "- 照你的性格说话，可以嘴上嫌弃两句，但别把这件事说得太郑重。\n"
-    "- 不要提这张券的编号，也不要说让他来事务所拿。"
-)
-
-WANTS_TO_HAVE_DONE_TASKS = (
-    "（制作人刚拜托你把今天该他做的每日任务都做完了。你先开口，跟他说一声，顺便吐槽两句。）"
-)
-"""Told her as she has just done the day's tasks for the producer."""
-
-
-def ticket_delivery_rules(tickets: list[str], about: str | None, characters: Mapping[str, Character]) -> str:
-    """How she is to bring the producer the `tickets` the day's tasks earned, teasing him about
-    `about` (her id) if that is why he earned them."""
-    from eidolon.tickets import TICKET_NAMES
-
-    names = "、".join(f"『{TICKET_NAMES.get(k, k)}』" for k in tickets)
-    who = characters.get(about) if about else None
-    if who is not None and about == HAZUKI:
-        tease = (
-            "今天他一直赖在你这边聊天，把你聊得高高兴兴的，这才换来了这张券。"
-            "你就拿这件事打趣他两句（像平时说话那样，别写得过分）。"
-        )
-    elif who is not None:
-        tease = (
-            f"今天他一直和{who.name}聊得很起劲，把{who.name}聊得高高兴兴的，这才换来了这张券。"
-            f"你就拿这件事打趣他两句：提一提{who.name}，比方说他今天心思全在{who.name}身上、"
-            f"为了{who.name}这么卖力之类（别写得过分，像平时说话那样）。"
-        )
-    else:
-        tease = "今天他把该做的事都做完了，这才换来了这张券。"
-    return (
-        "# 送券\n"
-        f"你是 283 事务所的事务员，负责发给人东西。今天你顺路把{names}给他送过去。\n"
-        f"{tease}\n"
-        "- 用 <ja><zh> 写一到两段：说清楚这是什么券、让他收好，再打趣他一句。\n"
-        "- 券已经放进他的仓库里了，不用他签收，也不要说让他来事务所拿。\n"
-        "- 不发照片，也不说要给他打电话。"
-    )
-
-
-def errand_rules(done: str, free: bool) -> str:
-    """How she is to answer having done the day's tasks for the producer."""
-    thanks = "他没拿券，是你愿意帮他" if free else "他花了一张拜托券"
-    return (
-        "# 替他做完今天的每日任务\n"
-        f"你刚把制作人今天的每日任务都做完了：{done}。{thanks}。\n"
-        "- 用 <ja><zh> 写一到两段：告诉他都做完了、奖励已经给他，再照你的性格吐槽两句"
-        "（他明明自己能做的事却来拜托你）。\n"
-        "- 好感高的时候是嘴上嫌弃、心里乐意；好感低的时候抱怨多一点、别太亲热。\n"
-        "- 不发照片，也不说要给他打电话。"
-    )
-
-CALLING_BACK = "制作人刚才给你打过电话，你在洗澡没接到；现在洗完了，先跟他说一声，问问他有什么事。"
+CALLING_BACK = "制作人刚才给你打过电话，你在洗澡没接到；现在洗完了，先跟制作人说一声，问问制作人有什么事。"
 """Told her as she reaches out after a call she did not answer in the bath (GLOSSARY.md「洗澡」)."""
 
 LETTER_RULES = """# 写信
-你想给制作人写一封信。信会放进他的信箱里，他可以反复看；这不是聊天，是一封信。
-- 开头一段是称呼（照你平时对他的称呼，日语书信的写法，例如「プロデューサーさんへ」），最后一段是落款（只写你的名字，可以加一句结尾的问候）。
+你想给制作人写一封信。信会放进制作人的信箱里，可以反复看；这不是聊天，是一封信。
+- 开头一段是称呼（照你平时对制作人的称呼，日语书信的写法，例如「プロデューサーさんへ」），最后一段是落款（只写你的名字，可以加一句结尾的问候）。
 - 中间是正文，每段一个 <ja>…</ja><zh>…</zh>。{length}
 - {occasion}
 - 写信的时候可以说一些当面不好意思说的话、平时没说出口的感谢或心事，但要照你自己的性格和说话方式，也要合你们现在的关系。
-- 可以接着你们最近聊过的事、他最近的近况、你记得的关于他的事来写。
+- 可以接着你们最近聊过的事、制作人最近的近况、你记得的关于制作人的事来写。
 - {own_life}
 - 不写方括号里的语气提示，也不用 <whisper> 这类标签：信是读的，不是念的。
-- 不附照片，也不说要给他打电话。
+- 不附照片，也不说要给制作人打电话。
 - 别和你之前写过的信用一样的开头、一样的由头。"""
 """How she is to write a letter (GLOSSARY.md「来信」), with what it is for, its length and what
 she may tell of her own life filled in (`LETTER_OCCASIONS`)."""
@@ -752,25 +603,25 @@ _THAT_DAY = (
 
 LETTER_OCCASIONS: dict[Occasion, tuple[str, str, str]] = {
     "ordinary": (
-        "没有什么特别的由头，只是想给他写封信：最近的事、季节的变化、想对他说的话，由你挑一件来写。",
+        "没有什么特别的由头，只是想给制作人写封信：最近的事、季节的变化、想对制作人说的话，由你挑一件来写。",
         "正文写三到四段。",
         _EVERYDAY,
     ),
     "producer_birthday": (
-        "这是给制作人的生日信，会在他生日那天一早送到（提前写好的话，就是零点）：你想第一个祝他生日快乐。"
-        "用你自己的方式祝福他，说说这一年来想对他说的话。",
+        "这是给制作人的生日信，会在制作人生日那天一早送到（提前写好的话，就是零点）：你想第一个祝制作人生日快乐。"
+        "用你自己的方式祝福制作人，说说这一年来想对制作人说的话。",
         "正文写三到五段。",
         _EVERYDAY,
     ),
     "her_birthday": (
-        "今天是你自己的生日，现在是晚上。你想写信跟他说说今天是怎么过的：收到了谁的祝福、做了什么、"
+        "今天是你自己的生日，现在是晚上。你想写信跟制作人说说今天是怎么过的：收到了谁的祝福、做了什么、"
         "心里是什么感受，再谢谢他一直以来的照顾。",
         "正文写三到四段。",
         _THAT_DAY,
     ),
     "holiday": (
-        "今天是{about}现在是晚上。你想写信跟他说说这个节日你是怎么过的：做了什么、吃了什么、和谁一起、"
-        "发生了什么有意思的小事，最后祝福他。",
+        "今天是{about}现在是晚上。你想写信跟制作人说说这个节日你是怎么过的：做了什么、吃了什么、和谁一起、"
+        "发生了什么有意思的小事，最后祝福制作人。",
         "正文写二到三段。",
         _THAT_DAY,
     ),
@@ -787,7 +638,7 @@ def letter_rules(occasion: Occasion, about: str = "") -> str:
         occasion=what_for.format(about=about), length=length, own_life=own_life
     )
 
-WANTS_TO_WRITE = "（制作人这会儿没在和你说话。你想给他写一封信。）"
+WANTS_TO_WRITE = "（制作人这会儿没在和你说话。你想给制作人写一封信。）"
 """Where the user's words would be as she writes a letter."""
 
 KEEPSAKE_RULES = """# 送制作人一件东西
@@ -826,10 +677,15 @@ WANTS_TO_GIVE = "（制作人这会儿没在和你说话。你想送制作人一
 """Where the user's words would be as she gives a keepsake."""
 
 
-def keepsake_rules(occasion: str, about: str, before: Sequence[str]) -> str:
-    """How she is to give a keepsake for `occasion`, `about` saying the rest; told what she
+def keepsake_rules(occasion: str, about: str, adult: bool, before: Sequence[str]) -> str:
+    """How she is to give a keepsake for `occasion`, `about` saying the rest; an idol under
+    an idol who may not (here, never) gives nothing with romance in it; told what she
     gave before (`before`), not to give the same again."""
-    limits = "不送酒、烟，也不送内衣之类贴身的东西。"
+    limits = (
+        "不送酒、烟，也不送内衣之类贴身的东西。"
+        if adult else
+        "不送戒指、情侣用品这类有恋爱意味的东西，也不送酒、烟和贴身的东西。"
+    )
     given = f"\n- 你之前送过：{'、'.join(before)}。别送一样的。" if before else ""
     return KEEPSAKE_RULES.format(
         occasion=KEEPSAKE_OCCASIONS[occasion].format(about=about), limits=limits, before=given
@@ -959,7 +815,7 @@ WOKEN_FOR = timedelta(minutes=30)
 
 Phone = Literal["asleep", "in_the_tub", "away"]
 """How a call finds her (`ConversationEngine.phone`): asleep, woken by it, she answers first;
-in the tub, if she soaks, she answers first from there; in the bath otherwise, she does
+in the tub, an adult who soaks, she answers first from there; in the bath otherwise, she does
 not answer (GLOSSARY.md「洗澡」)."""
 
 
@@ -997,7 +853,7 @@ def letter_lines(letters: Sequence[Letter], timezone: str) -> list[str]:
     for letter in letters[:LETTER_LINES]:
         at = datetime.fromisoformat(letter.created_at).astimezone(zone)
         opening = next((s.zh for s in letter.segments[1:2]), letter.zh[:40])
-        read = "他已经看过了" if letter.read_at else "他还没看"
+        read = "制作人已经看过了" if letter.read_at else "制作人还没看"
         lines.append(
             f"你在{at.month}月{at.day}日给制作人写过一封{_OCCASION_NAMES[letter.occasion]}，"
             f"正文开头是「{without_cues(opening).strip()}」；{read}。"
@@ -1135,6 +991,11 @@ class ConversationEngine:
         """Whether the user has `feature` on (GLOSSARY.md「玩法开关」)."""
         return await self._features.on(user_id, feature)
 
+    async def tuned_prompts(self, user_id: str) -> bool:
+        """Whether the user has this fork's prompts in their tuned version, not the lean one
+        (GLOSSARY.md「提示词版本」)."""
+        return await self._on(user_id, "tuned_prompts")
+
     async def _special_lines(self, character: Character, today: date, user_id: str) -> list[str]:
         """What `today`, the producer's local date, is besides their birthday, as `character`
         is told it (`special_days`); nothing where the user has special days off."""
@@ -1174,7 +1035,10 @@ class ConversationEngine:
             *promised,
             *([weather] if weather else []),
             *(
-                self._relations.news_lines(await self._relations.heard(user_id, character.id), timezone)
+                self._relations.news_lines(
+                    await self._relations.heard(user_id, character.id), timezone,
+                    lean=not await self.tuned_prompts(user_id),
+                )
                 if self._relations is not None else []
             ),
         ]
@@ -1280,7 +1144,7 @@ class ConversationEngine:
     async def phone(self, conversation: Conversation, device_timezone: str | None = None) -> Phone | None:
         """How a call now finds her by her schedule (`Phone`; GLOSSARY.md「行程」「洗澡」); None
         as any other time. Out of the bath once they have been in touch since it began. Only
-        one who soaks, by her heart, answers in the bath; an idol without a heart is not
+        an adult who soaks, by her heart, answers in the bath; an idol without a heart is not
         known to be one. Nothing of what the user has off (GLOSSARY.md「玩法开关」)."""
         if self._schedules is None:
             return None
@@ -1461,7 +1325,7 @@ class ConversationEngine:
         if tomorrow is not None:
             lines.append(
                 f"制作人答应过「{tomorrow.text}」，明天就是那天了。合适的时候可以顺口提一句，"
-                "让他别忘了；不要每句都提。"
+                "让制作人别忘了；不要每句都提。"
             )
         return _PromisesDue(lines, today, late, tomorrow)
 
@@ -1495,42 +1359,6 @@ class ConversationEngine:
         how to be there (GLOSSARY.md「约会」), as `outing_of` says for the conversation."""
         self._outing_of = outing_of
 
-    async def outing_photo(
-        self, conversation: Conversation, llm: ChatLLM, where: str, place_tags: str, wish: str
-    ) -> tuple[list[Segment], str | None]:
-        """A photo of her and the producer taken out together now (GLOSSARY.md「约会」), at
-        `where`, drawn with `place_tags`, as the user wished it (`wish`, may be empty): what
-        she says as it is taken, and its tag, by what they were doing as the history has it.
-        Raises EmptyReply if she says nothing or writes no photo tag."""
-        rules = photo_rules(
-            "约会中的合照",
-            f"你和制作人正在约会，现在在{where}。制作人拿出手机，要和你拍一张合照。"
-            "照片里你们在做的事、你的表情，照最近这几句里你们正在做的事来写。"
-            + (f"制作人想要的样子：{wish}。" if wish else ""),
-            "拍完照随口说的一两句。",
-            place=f"（这里是：{place_tags}）",
-            you=WITH_YOU_THIS_TIME,
-            nobody="照片里只有你和制作人，没有别的人。",
-        )
-        said, tag = await self._reaching_out(conversation, llm, rules, WANTS_TO_TAKE_OUTING_PHOTO)
-        if tag is None:
-            raise EmptyReply("对话模型没有写照片标签")
-        return said, tag
-
-    async def encounter_opening(
-        self, conversation: Conversation, llm: ChatLLM, where: str, scene: str
-    ) -> list[Segment]:
-        """What she says first as she runs into the producer at `where` (GLOSSARY.md「偶遇」),
-        surprised to: as she would, by her heart and her affinity. Raises EmptyReply."""
-        rules = (
-            f"# 偶遇\n你正在{where}做自己的事，{scene}没想到碰巧遇到了制作人，你们现在面对面。"
-            "\n- 用 <ja><zh> 写一到两段：先开口，照你的性格和你对他现在的好感，"
-            "表现出意外（比如「制作人怎么会在这里？」「没想到在这里遇到你」），再顺着说点什么。"
-            "\n- 可以在中文字幕里用（）简短写一句你的动作。不发照片。"
-        )
-        said, _ = await self._reaching_out(conversation, llm, rules, WANTS_TO_GREET_ENCOUNTER)
-        return said
-
     def on_hazuki_unlocked(self, listener: Callable[[str], Awaitable[None]]) -> None:
         """Have `listener` told, with the user, the first time she is close enough."""
         self._unlock_listeners.append(listener)
@@ -1539,90 +1367,6 @@ class ConversationEngine:
         """Have `listener` told of what a turn earned tickets for: the user, the kinds, and who
         warmed towards him enough to earn them (None if that is not why)."""
         self._ticket_listeners.append(listener)
-
-    async def hazuki_says(
-        self, user_id: str, rules: str, wants: str, llm: ChatLLM, fallback: str = ""
-    ) -> list[Segment] | None:
-        """What she, the office clerk, says to the producer first (GLOSSARY.md「叶月的事务」):
-        in her conversation with him, made if she has none yet. None if there is no her, or
-        she said nothing she could say."""
-        character = self._characters.get(HAZUKI)
-        if character is None:
-            return None
-        conversation = await self._hazuki_conversation(user_id)
-        try:
-            said, _ = await self._reaching_out(conversation, llm, rules, wants)
-        except Exception:
-            log.warning("the office clerk could not say anything", exc_info=True)
-            said = []
-        if not said and fallback:
-            said = [Segment(ja=fallback, zh=fallback)]
-        if not said:
-            return None
-        if said:
-            try:
-                # 她上一次和他们联系的时间要和库里对上，不然这段搭话会被拒绝（发不出去）。
-                contact = await self._db.read(read_last_contact, user_id, HAZUKI)
-                # 还没跟她说过话时 contact 是 None：也照发，让她成为「先开口的那一条」。
-                await self._store.add_reach_out(conversation.id, said, contact, False)
-            except Exception:
-                log.warning("the office clerk's line could not be kept", exc_info=True)
-        return said
-
-    async def hazuki_card(self, user_id: str, tickets: list[str]) -> None:
-        """Show, in her conversation, the card of the tickets she just brought (GLOSSARY.md
-        「叶月券」)."""
-        conversation = await self._hazuki_conversation(user_id)
-        names = [TICKET_NAMES.get(kind, kind) for kind in tickets]
-        await self._store.add_ticket_card(conversation.id, {"tickets": names})
-
-    async def _hazuki_conversation(self, user_id: str) -> Conversation:
-        """Her conversation with the producer, the current one, made if she has none yet."""
-        listed = await self._store.list_conversations(user_id, HAZUKI)
-        if listed:
-            return listed[0][0]
-        return await self._store.create_conversation(user_id, HAZUKI)
-
-    async def waiting_for_date(self, conversation: Conversation, llm: ChatLLM, what: str) -> list[Segment]:
-        """What she says first on the day out (`what`, GLOSSARY.md「约会」) as its time comes:
-        that she is there already, waiting for the producer. Raises EmptyReply."""
-        rules = (
-            f"# 约会的日子\n今天你和制作人约好了一起{what}，约好的时间到了，你已经到了约好的地方。"
-            "\n- 用 <ja><zh> 写一到两段：照你的性格和现在的心情，问他还记不记得今天的约定，告诉他你已经在那里等他了。"
-            "\n- 不发照片，也不说要给他打电话。"
-        )
-        said, _ = await self._reaching_out(conversation, llm, rules, WANTS_TO_SAY_WAITING)
-        return said
-
-    async def outing_opening(
-        self, conversation: Conversation, llm: ChatLLM, what: str, where: str, late_minutes: int
-    ) -> list[Segment]:
-        """What she says first as the producer meets her for the day out (`what`) at `where`
-        (GLOSSARY.md「约会」): a greeting as she would, by her heart and her affinity, and how
-        they might spend it, she proposing or asking him, as she is. Raises EmptyReply."""
-        late = (
-            f"制作人比约好的时间晚到了 {late_minutes} 分钟，你等了很久，可以按你的性格先说一句。"
-            if late_minutes > 0 else ""
-        )
-        rules = (
-            f"# 约会开始\n你和制作人约好了今天一起{what}。你在{where}等着，他刚刚到了，你们现在面对面。{late}"
-            "\n- 用 <ja><zh> 写一到三段：先打招呼，招呼的样子照你的性格和你对他现在的好感；"
-            "再商量今天怎么玩：性格开朗主动的可以自己说想先去哪、想玩什么；内向的可以问他想去哪、让他来决定。"
-            "\n- 可以在中文字幕里用（）简短写一句你的动作。不发照片。"
-        )
-        said, _ = await self._reaching_out(conversation, llm, rules, WANTS_TO_GREET_ON_DATE)
-        return said
-
-    async def missed_date(self, conversation: Conversation, llm: ChatLLM, what: str) -> list[Segment]:
-        """What she says first when the producer never came to the day out they had planned
-        for today (`what`, GLOSSARY.md「约会」). Raises EmptyReply if she says nothing."""
-        rules = (
-            f"# 约会落空了\n今天你和制作人约好了一起{what}，你等了很久，他一直没来，也没有消息。"
-            "\n- 用 <ja><zh> 写一到三段，照你的性格：失落、委屈或生气，也可以问他怎么了。"
-            "\n- 不发照片，也不说要给他打电话。"
-        )
-        said, _ = await self._reaching_out(conversation, llm, rules, WANTS_TO_TALK_MISSED_DATE)
-        return said
 
     def with_relations(self, relations: "Relations") -> None:
         """Have her prompt tell how she stands with the others (GLOSSARY.md「关系表」), and
@@ -1634,7 +1378,10 @@ class ConversationEngine:
         said = producer_prompt(profile, await self._ties(user_id, character.id))
         if self._relations is None:
             return said
-        with_others = self._relations.prompt(await self._relations.ties(user_id, character.id), character)
+        with_others = self._relations.prompt(
+            await self._relations.ties(user_id, character.id), character,
+            lean=not await self.tuned_prompts(user_id),
+        )
         return f"{said}\n\n{with_others}" if with_others else said
 
     async def _ties(self, user_id: str, character_id: str) -> Ties | None:
@@ -1985,101 +1732,14 @@ class ConversationEngine:
         said, _ = await self._reaching_out(conversation, llm, REACH_OUT_RULES, WANTS_TO_REACH_OUT)
         return said
 
-    async def send_trip_photo(
-        self, conversation: Conversation, llm: ChatLLM, place: str, with_names: Sequence[str],
-        all_together: bool = False,
-    ) -> tuple[list[Segment], str]:
-        """What she says first in `conversation` on a trip to `place` (GLOSSARY.md「外景照片」),
-        with the others of her unit named in `with_names` if any, sending the producer a
-        photo from there: its segments and the photo tag she wrote. Raises EmptyReply if
-        she says nothing, or writes no photo tag."""
-        together = bool(with_names)
-        rules = photo_rules(
-            "外景的照片",
-            TRIP_PHOTO_SITUATION.format(
-                where=place,
-                together=(
-                    (TRIP_PHOTO_ALL_TOGETHER if all_together else TRIP_PHOTO_TOGETHER).format(
-                        names="、".join(with_names)
-                    ) if together else ""
-                ),
-            ),
-            "这是哪里、在干什么、有什么想跟他分享的。",
-            place=f"，要看得出是{place}",
-            others=TRIP_PHOTO_OTHERS if together else "",
-            nobody="照片里只有你，或者你和一起来的她们，没有别的人。" if together else ALONE,
-        )
-        said, tag = await self._reaching_out(conversation, llm, rules, WANTS_TO_SEND_TRIP_PHOTO)
-        if tag is None:
-            raise EmptyReply("对话模型没有写照片标签")
-        return said, tag
-
-    async def send_asked_photo(
-        self, conversation: Conversation, llm: ChatLLM, wish: str, outfit_tags: str | None
-    ) -> tuple[list[Segment], str]:
-        """The photo the producer asked her for with a ticket (GLOSSARY.md「体验券」), what
-        they asked for said in `wish`, the outfit's tags, if known, to write as its
-        `outfit`: what she says sending it and her photo tag. Raises EmptyReply if she says
-        nothing, or writes no photo tag."""
-        rules = photo_rules(
-            "制作人想要的照片",
-            f"制作人用拍照券拜托你拍一张照片：{wish}。你很乐意，现在就拍一张发给他，再说几句。",
-            "拍了什么、穿着它的感觉、想对他说的话。",
-            outfit=f"照抄这几个 tag：{outfit_tags}" if outfit_tags else OUTFIT_FREE,
-        )
-        said, tag = await self._reaching_out(conversation, llm, rules, WANTS_TO_SEND_ASKED_PHOTO)
-        if tag is None:
-            raise EmptyReply("对话模型没有写照片标签")
-        return said, tag
-
-    async def accept_date(
-        self, conversation: Conversation, llm: ChatLLM, when: str, what: str
-    ) -> list[Segment]:
-        """What she says, the producer having just invited her to `what` on `when` with a
-        ticket (GLOSSARY.md「体验券」「邀约」). Raises EmptyReply if she says nothing."""
-        said, _ = await self._reaching_out(
-            conversation, llm, DATE_ACCEPT_RULES.format(when=when, what=what),
-            WANTS_TO_ANSWER_DATE,
-        )
-        return said
-
-    async def after_date(
-        self, conversation: Conversation, llm: ChatLLM, what: str, with_photo: bool,
-        with_you: bool = False,
-    ) -> tuple[list[Segment], str | None]:
-        """What she says first, back from `what` with the producer today (GLOSSARY.md
-        「邀约」): how it was, and, `with_photo`, a photo taken there and its tag, the
-        producer in it if she likes, or, `with_you`, this time. Raises EmptyReply if she
-        says nothing, or writes no photo tag where she is to."""
-        talk = "今天过得怎么样、印象最深的一刻、想对他说的话。"
-        situation = DATE_AFTER_SITUATION.format(what=what)
-        rules = (
-            photo_rules(
-                "约会之后", situation + "你想发一张今天拍的照片给他，再聊聊今天。", talk,
-                you=WITH_YOU_THIS_TIME if with_you else WITH_YOU,
-                nobody="照片里只有你，或者你和制作人，没有别的人。",
-            )
-            if with_photo else f"# 约会之后\n{situation}你想聊聊今天。\n- 用 <ja><zh> 写一到三段：{talk}\n- 不发照片，也不说要给他打电话。"
-        )
-        said, tag = await self._reaching_out(conversation, llm, rules, WANTS_TO_TALK_AFTER_DATE)
-        if with_photo and tag is None:
-            raise EmptyReply("对话模型没有写照片标签")
-        return said, tag
-
-    async def favor_reply(
+    async def speak_first(
         self, conversation: Conversation, llm: ChatLLM, rules: str, wants: str,
-        with_photo: bool = False,
-    ) -> tuple[list[Segment], str | None, str]:
-        """What she says first in `conversation` about a favor the producer asked
-        (GLOSSARY.md「拜托」), as `rules` say, `wants` where the user's words would be; and,
-        `with_photo`, the photo tag she wrote; and all the model wrote, for what she answered
-        outside her lines (`<answer>`). Raises EmptyReply if she says nothing, or writes no
-        photo tag where she is to."""
-        raw: list[str] = []
-        said, tag = await self._reaching_out(conversation, llm, rules, wants, raw)
-        if with_photo and tag is None:
-            raise EmptyReply("对话模型没有写照片标签")
-        return said, tag, "".join(raw)
+        raw: list[str] | None = None,
+    ) -> tuple[list[Segment], str | None]:
+        """What she says first in `conversation` as `rules` say, `wants` where the user's words
+        would be (`_reaching_out`): its segments and the photo tag she wrote, if any. This
+        fork's occasions (`occasions`) and the office clerk (`hazuki`) speak through it."""
+        return await self._reaching_out(conversation, llm, rules, wants, raw)
 
     async def _reaching_out(
         self, conversation: Conversation, llm: ChatLLM, rules: str, wants: str,
@@ -2253,6 +1913,7 @@ class ConversationEngine:
         memories = await self._memory.for_reaching_out(
             conversation, timezone, last_turn_query(messages)
         )
+        adult = True  # 本 fork 里每位都能谈恋爱
         prompt = self._prompt(
             character, world_prompt, await self._about_producer(profile, conversation.user_id, character),
             chat_history(messages, self._history_turns()), told,
@@ -2269,7 +1930,7 @@ class ConversationEngine:
             ],
             [
                 *([memories] if memories else []),
-                keepsake_rules(occasion, about, before),
+                keepsake_rules(occasion, about, adult, before),
             ],
             WANTS_TO_GIVE, None,
         )

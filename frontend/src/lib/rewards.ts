@@ -9,16 +9,16 @@ import { isUnseen, keepSeenOnDevice, seenOnDevice } from "@/lib/seenOnDevice";
 /** 这次解锁的一个成就阶段（lib/achievements）：哪个成就、哪位角色（合起来的是 null）、第几阶段、给了几次抽奖。 */
 export type UnlockedStage = { achievement: string; character_id: string | null; stage: number; draws: number };
 
-/** 这次集齐的一位角色，和给了几张重置卡。 */
-export type CompletedCharacter = { character_id: string; reset_cards: number };
+/** 这次集齐的一位角色，和给了几张自选券。 */
+export type CompletedCharacter = { character_id: string; choices: number };
 
 /**
- * 这次到账了什么：抽奖次数、重置卡张数、做完了哪几项每日任务（id）、解锁了哪些成就阶段、集齐了哪几位角色，
+ * 这次到账了什么：抽奖次数、自选券张数、做完了哪几项每日任务（id）、解锁了哪些成就阶段、集齐了哪几位角色，
  * 和这位用户最近一次到账的时刻（ISO，服务器时间）。
  */
 export type Rewarded = {
   draws: number;
-  reset_cards: number;
+  choices: number;
   daily_tasks: string[];
   achievements: UnlockedStage[];
   completed: CompletedCharacter[];

@@ -56,6 +56,15 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_by_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS sessions_by_expiry ON sessions(expires_at);
+-- Paired mobile companion devices; deleting or expiring the session clears the device too.
+CREATE TABLE IF NOT EXISTS mobile_devices (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id),
+    token_hash TEXT NOT NULL UNIQUE REFERENCES sessions(token_hash) ON DELETE CASCADE,
+    device_name TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mobile_devices_by_user ON mobile_devices(user_id);
 -- A Google or GitHub identity a user signs in with; each belongs to one user only.
 CREATE TABLE IF NOT EXISTS sign_in_methods (
     user_id TEXT NOT NULL REFERENCES users(id),
@@ -228,6 +237,16 @@ class Session:
 
     user: User
     renewed: bool
+
+
+@dataclass(frozen=True)
+class MobileDevice:
+    """A paired mobile companion device backed by a regular session token."""
+
+    id: str
+    device_name: str
+    created_at: str
+    last_active_at: float
 
 
 @dataclass(frozen=True)
@@ -749,6 +768,26 @@ class Store:
     async def end_sessions(self, user_id: str) -> None:
         """Sign the user out everywhere."""
         await self._db.write(_end_sessions, user_id)
+
+    async def create_mobile_session(
+        self, user_id: str, device_name: str, now: datetime
+    ) -> tuple[str, MobileDevice]:
+        """Start a session for a paired mobile companion device and return `(token, device)`."""
+        token = secrets.token_urlsafe(32)
+        device_id = uuid.uuid4().hex
+        created_at = now.isoformat()
+        await self._db.write(
+            _create_mobile_session, _hash(token), device_id, user_id, device_name, created_at, now
+        )
+        return token, MobileDevice(device_id, device_name, created_at, now.timestamp())
+
+    async def list_mobile_devices(self, user_id: str, now: datetime) -> list[MobileDevice]:
+        """All paired mobile devices whose session has not expired, newest first."""
+        return await self._db.read(_list_mobile_devices, user_id, now)
+
+    async def revoke_mobile_device(self, user_id: str, device_id: str) -> bool:
+        """End one paired mobile device's session; returns False if no such device exists."""
+        return await self._db.write(_revoke_mobile_device, user_id, device_id)
 
     async def get_profile(self, user_id: str) -> ProducerProfile:
         """The user's producer profile; all defaults until they save one."""
@@ -1300,6 +1339,48 @@ def _end_session(db: sqlite3.Connection, token_hash: str) -> None:
 
 def _end_sessions(db: sqlite3.Connection, user_id: str) -> None:
     db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+
+
+def _create_mobile_session(
+    db: sqlite3.Connection,
+    token_hash: str,
+    device_id: str,
+    user_id: str,
+    device_name: str,
+    created_at: str,
+    now: datetime,
+) -> None:
+    _create_session(db, token_hash, user_id, now)
+    db.execute(
+        "INSERT INTO mobile_devices (id, user_id, token_hash, device_name, created_at)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (device_id, user_id, token_hash, device_name, created_at),
+    )
+
+
+def _list_mobile_devices(
+    db: sqlite3.Connection, user_id: str, now: datetime
+) -> list[MobileDevice]:
+    rows = db.execute(
+        "SELECT d.id, d.device_name, d.created_at, s.last_active_at"
+        " FROM mobile_devices d"
+        " JOIN sessions s ON s.token_hash = d.token_hash"
+        " WHERE d.user_id = ? AND s.expires_at > ?"
+        " ORDER BY d.created_at DESC, d.rowid DESC",
+        (user_id, now.timestamp()),
+    ).fetchall()
+    return [MobileDevice(row[0], row[1], row[2], row[3]) for row in rows]
+
+
+def _revoke_mobile_device(db: sqlite3.Connection, user_id: str, device_id: str) -> bool:
+    row = db.execute(
+        "SELECT token_hash FROM mobile_devices WHERE id = ? AND user_id = ?",
+        (device_id, user_id),
+    ).fetchone()
+    if row is None:
+        return False
+    db.execute("DELETE FROM sessions WHERE token_hash = ?", (row[0],))
+    return True
 
 
 def read_profile(db: sqlite3.Connection, user_id: str) -> ProducerProfile:

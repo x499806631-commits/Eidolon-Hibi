@@ -13,7 +13,9 @@ export type TicketKind =
   | "date"
   | "favor"
   /** 叶月券：她的好感满了才出现，永远不会被消耗（GLOSSARY.md「叶月券」）。 */
-  | "hazuki";
+  | "hazuki"
+  /** 自选券：用的时候选它变成哪种券（GLOSSARY.md「自选券」）。 */
+  | "choice";
 
 export const TICKET_KINDS: readonly TicketKind[] = ["liked_gift", "letter", "diary_key", "photo", "date", "favor"];
 
@@ -36,6 +38,17 @@ export const DATE_IDEAS: readonly string[] = ["逛街", "看电影", "去咖啡�
 
 /** 邀约能约的最远一天：一周以内。 */
 export const MAX_DAYS_AHEAD = 7;
+
+/** 把一张自选券变成 `kind` 这种券：还剩几张自选券。 */
+export async function chooseTicket(kind: TicketKind): Promise<{ left: number; kind: TicketKind }> {
+  return json(
+    await api("/api/tickets/choice", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind }),
+    }),
+  );
+}
 
 async function redeem<T>(kind: TicketKind, body: object): Promise<T & { left: number }> {
   return json(

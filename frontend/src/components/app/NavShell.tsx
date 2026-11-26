@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 
 import { NavDock, NavRail } from "@/components/app/AppNav";
 import { CallBar } from "@/components/conversations/CallBar";
@@ -11,6 +11,7 @@ import { useFocusBack } from "@/components/conversations/useFocusBack";
 import { useStandOutfits } from "@/components/conversations/useStandOutfits";
 import type { Character } from "@/lib/api";
 import { NOT_OPEN, type LiveConversation } from "@/lib/liveConversation";
+import { cameToday } from "@/lib/dailyTasks";
 import { showsShellCallBar } from "@/lib/navShell";
 import { herVars } from "@/theme/herVars";
 
@@ -39,6 +40,8 @@ export function NavShell({ children }: { children: ReactNode }) {
   const isCovered = layer !== null && isLayerOpen;
   const barShown = call !== null && layer?.collapsed === true && showsShellCallBar(pathname, call.characterId);
   const focus = useFocusBack({ layerOpen: isCovered, noteShown: barShown });
+  // 打开应用就算今天来过（GLOSSARY.md「自选券」「叶月的吐槽」）：外壳只载入一次，一次就够。
+  useEffect(() => void cameToday(), []);
 
   return (
     <div className="flex h-dvh flex-col md:flex-row">

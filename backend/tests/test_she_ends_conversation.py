@@ -35,7 +35,6 @@ from tests.fakes import (
     FAKE_JUDGE,
     FakeClock,
     FakeLLM,
-    FakeRandom,
     FakeServiceClients,
     FakeSpeech,
     Judging,
@@ -45,8 +44,6 @@ from tests.test_affinity import keep, status
 from tests.test_affinity_cooldown import PARTING, UNTIL, ask_before_calling
 from tests.test_affinity_prompt import about_now
 from tests.test_conversation_events import record, shape
-from tests.test_gift_backpack import RESET_CARD
-from tests.test_reset_cards import USE
 from tests.test_she_hangs_up import HANGING_UP, OUT_OF_LINE, say
 from tests.test_she_hangs_up import WARNING as HANG_UP_WARNING
 from tests.test_text_turn import send_turn, start_conversation
@@ -280,30 +277,6 @@ async def test_the_turn_that_cools_her_ends_it_saying_till_when_and_the_cooldown
     assert rejected[-1] == {"type": "error", "message": ENDED}
     assert elsewhere[-1]["type"] == "done"
     assert "ended" not in shape(await record(client, other))
-
-
-async def test_a_reset_card_does_not_open_it_again(make_client: ClientFactory, settings: Settings):
-    clock = FakeClock()
-    clients = FakeServiceClients()
-    clients.judge.judgings = [level(0)]
-    client = make_client(
-        FakeLLM(REPLY), clients=clients, clock=clock, random=FakeRandom(RESET_CARD)
-    )
-    assert (await client.get("/api/gifts")).status_code == 200
-    assert (await client.post("/api/gifts/draws", json={"all": True})).status_code == 200
-    conversation = await start_conversation(client)
-    keep(settings.database_path, "producer", 5, clock.now)
-    await send_turn(client, conversation, "随便你")
-
-    used = await client.post(USE)
-    rejected = await send_turn(client, conversation, "对不起")
-    asked = await ask_before_calling(client, conversation)
-
-    assert used.status_code == 200, used.text
-    assert (await status(client)).json()["cooldown_until"] is None
-    assert rejected[-1] == {"type": "error", "message": ENDED}
-    assert asked.status_code == 409
-    assert asked.json()["detail"] == ENDED
 
 
 async def test_cooling_her_in_a_call_ends_no_conversation(

@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { Fragment, type ReactNode } from "react";
 
 import { useDirectory } from "@/components/conversations/ConversationDirectory";
+import { MobilePairRow } from "@/components/settings/MobilePairRow";
 import { SettingsRow } from "@/components/settings/SettingsRow";
 import { SettingsValuesProvider, useSettingsValues } from "@/components/settings/SettingsValues";
 import { SponsorRow } from "@/components/settings/SponsorRow";
@@ -88,6 +89,11 @@ function SettingsLevels({ children }: { children: ReactNode }) {
               <ul>
                 {group.map((category) => (
                   <Fragment key={category}>
+                    {category === "about" && (
+                      <li>
+                        <MobilePairRow />
+                      </li>
+                    )}
                     {category === "about" && sponsor !== null && (
                       <li>
                         <SponsorRow version={sponsor} />

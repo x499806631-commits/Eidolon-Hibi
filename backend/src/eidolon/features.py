@@ -4,7 +4,9 @@ them, the photos she sends when asked, those she sends from her trips and her ke
 pictures; the
 anniversaries she brings up, the special days she brings up, the promises she keeps track of,
 the weather she knows of, and word of mouth between them (GLOSSARY.md「传话」: with it off,
-what any of them is told of the producer all of them know, as it always was). All on by default; a user switches off what they would rather
+what any of them is told of the producer all of them know, as it always was); the office
+clerk's teasing; and this fork's prompts in their tuned version (GLOSSARY.md「提示词版本」:
+with it off, the lean one, to compare). All on by default; a user switches off what they would rather
 not have, for all the characters, and only for themselves. What the deployer has off is off
 whatever the user's switch says; that is the features' own business, not this one's.
 
@@ -22,7 +24,7 @@ from eidolon.data_access import Database
 Feature = Literal[
     "scenes", "diary", "letters", "keepsakes", "schedules", "sleep", "bath",
     "images", "photos", "trip_photos", "keepsake_images", "anniversaries", "special_days", "promises", "weather",
-    "word_of_mouth",
+    "word_of_mouth", "hazuki_teasing", "tuned_prompts",
 ]
 """A feature a user may switch off."""
 

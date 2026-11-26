@@ -50,20 +50,19 @@ async def test_a_new_user_has_one_draw_the_day_they_come_and_nothing_else_yet(
 
     assert await state(client) == {
         "open": True,
+        "choosable": ANY,  # 自选券能变成的几种（test_day_tasks）
         "draws": 1,
         "max_draws": 7,
         "draws_per_day": 1,
         "backpack": [],
-        "reset_cards": 0,
         "tickets": [],
         "to_rare": 20,
         "next_draw_at": "2026-09-25T16:00:00+00:00",
-        "resettable": [],
         "characters": [
             {"id": "mano", "tier": "trust", "cooling": False, "cooldown_until": None},
             {"id": "kogane", "tier": "trust", "cooling": False, "cooldown_until": None},
         ],
-        "daily_tasks": {"tasks": tasks(), "renews_at": "2026-09-25T16:00:00+00:00"},
+        "daily_tasks": {"tasks": tasks(), "renews_at": "2026-09-25T16:00:00+00:00", "can_swap": True},
         "achievements": ANY,  # as test_achievements has them
         "rewarded_at": None,
     }
@@ -165,15 +164,14 @@ async def test_off_the_state_is_read_all_the_same_saying_so(
 
     assert closed == {
         "open": False,
+        "choosable": ANY,
         "draws": 1,
         "max_draws": 7,
         "draws_per_day": 1,
         "backpack": [],
-        "reset_cards": 0,
         "tickets": [],
         "to_rare": 20,
         "next_draw_at": None,
-        "resettable": [],
         "characters": [],
         "daily_tasks": None,
         "achievements": None,

@@ -45,6 +45,7 @@ from eidolon.characters import Character
 from eidolon.clock import Clock
 from eidolon.data_access import Database
 from eidolon.database import by_name
+from eidolon import occasions
 from eidolon.engine import ConversationEngine, EmptyReply
 from eidolon.features import AllOn, Switches
 from eidolon.image_generation import TIME_LIMIT, ImageFailed
@@ -53,6 +54,7 @@ from eidolon.photo_prompt import ProducerLook, group_prompt, read_tag, worn
 from eidolon.producer import effective_timezone
 from eidolon.randomness import Random
 from eidolon.schedules import Schedules
+from eidolon.speaking import occasion_record, with_chat_llm
 from eidolon.store import Conversation, NewPhoto, PhotoFailure, Store
 
 log = logging.getLogger(__name__)
@@ -343,25 +345,17 @@ class TripPhotos:
         attempt = 0
         while True:
             attempt += 1
-            recording = self._activity.begin(
-                "trip_photo", user_id, character_id, own_llm=False, exempt=False
-            )
-            lease = self._config.lease()
+            recording = occasion_record(self._activity, user_id, character_id)
             try:
-                with recording.current():
-                    said, tag = await self._engine.after_date(
-                        conversation, lease.keys.chat_llm, what, True, with_you
-                    )
+                said, tag = await with_chat_llm(
+                    self._config,
+                    lambda llm: occasions.after_date(self._engine, conversation, llm, what, True, with_you),
+                    recording,
+                )
             except EmptyReply:
-                await recording.finish("failed")
                 if attempt >= DATE_NOW_TRIES:
                     raise
                 continue
-            except Exception:
-                await recording.finish("failed")
-                raise
-            finally:
-                lease.release()
             break
         assert tag is not None
         if with_you and not _WITH_YOU.search(tag):
@@ -426,23 +420,22 @@ class TripPhotos:
         generator = self._config.image_generator()
         if generator is None:
             return
-        recording = self._activity.begin("trip_photo", user_id, character_id, own_llm=False, exempt=False)
-        lease = self._config.lease()
+        recording = occasion_record(self._activity, user_id, character_id)
+        names = [f"{c.name}（{c.id}）" for c in others]
         try:
-            with recording.current():
-                said, tag = await self._engine.send_trip_photo(
-                    conversation, lease.keys.chat_llm, place, [f"{c.name}（{c.id}）" for c in others],
-                    all_together and bool(others),
-                )
+            said, tag = await with_chat_llm(
+                self._config,
+                lambda llm: occasions.send_trip_photo(
+                    self._engine, conversation, llm, place, names, all_together and bool(others)
+                ),
+                recording,
+            )
         except Exception as e:
             # Not logged with what was raised: a service's error may repeat what it was asked.
             log.warning("a trip photo in conversation %s failed: %s", conversation.id, type(e).__name__)
-            await recording.finish("failed")
             if day is not None:
                 await self._db.write(_tried, user_id, character_id, day, now)
             return
-        finally:
-            lease.release()
         if day is not None:
             await self._db.write(_sent, user_id, character_id, day)
         await self._sent_with_photo(conversation, said, tag, others, recording)
@@ -454,10 +447,7 @@ class TripPhotos:
         """Keep what she said with the photo `tag` says and draw it, of her and of `others` if
         her tag says so (a party's, GLOSSARY.md「拜托」), and of the producer if
         `producer_there` and her tag says so."""
-        recording = self._activity.begin(
-            "trip_photo", conversation.user_id, conversation.character_id, own_llm=False,
-            exempt=False,
-        )
+        recording = occasion_record(self._activity, conversation.user_id, conversation.character_id)
         await self._sent_with_photo(
             conversation, said, tag, others, recording, producer_there=producer_there
         )
@@ -550,18 +540,12 @@ class TripPhotos:
         generator = self._config.image_generator()
         if generator is None:
             raise NoImages()
-        recording = self._activity.begin("trip_photo", user_id, character_id, own_llm=False, exempt=False)
-        lease = self._config.lease()
-        try:
-            with recording.current():
-                said, tag = await self._engine.send_asked_photo(
-                    conversation, lease.keys.chat_llm, wish, outfit_tags
-                )
-        except Exception:
-            await recording.finish("failed")
-            raise
-        finally:
-            lease.release()
+        recording = occasion_record(self._activity, user_id, character_id)
+        said, tag = await with_chat_llm(
+            self._config,
+            lambda llm: occasions.send_asked_photo(self._engine, conversation, llm, wish, outfit_tags),
+            recording,
+        )
         await self._sent_with_photo(
             conversation, said, tag, [], recording, outfit_tags=outfit_tags, background=True
         )
@@ -592,17 +576,16 @@ class TripPhotos:
         due = datetime.combine(day, DATE_FROM, zone)
         await self._dates.plan(user_id, character_id, day, what, due)
         when = _when(today, day)
-        recording = self._activity.begin("trip_photo", user_id, character_id, own_llm=False, exempt=False)
-        lease = self._config.lease()
+        recording = occasion_record(self._activity, user_id, character_id)
         try:
-            with recording.current():
-                said = await self._engine.accept_date(conversation, lease.keys.chat_llm, when, what)
+            said = await with_chat_llm(
+                self._config,
+                lambda llm: occasions.accept_date(self._engine, conversation, llm, when, what),
+                recording,
+            )
         except Exception:
-            await recording.finish("failed")
             await self._dates.forget(user_id, character_id, day)
             raise
-        finally:
-            lease.release()
         await self._store.add_photo_reach_out(conversation.id, said, None)
         await recording.finish("success")
         for listener in self._invited:
@@ -649,20 +632,17 @@ class TripPhotos:
             and character is not None and character.photo_tag is not None
             and character.photo_appearance is not None
         )
-        recording = self._activity.begin("trip_photo", user_id, character_id, own_llm=False, exempt=False)
-        lease = self._config.lease()
+        recording = occasion_record(self._activity, user_id, character_id)
         try:
-            with recording.current():
-                said, tag = await self._engine.after_date(
-                    conversation, lease.keys.chat_llm, row["what"], with_photo
-                )
+            said, tag = await with_chat_llm(
+                self._config,
+                lambda llm: occasions.after_date(self._engine, conversation, llm, row["what"], with_photo),
+                recording,
+            )
         except Exception as e:
             log.warning("telling of a day out failed: %s", type(e).__name__)
-            await recording.finish("failed")
             await self._dates.tried(user_id, character_id, day, now)
             return
-        finally:
-            lease.release()
         await self._dates.told(user_id, character_id, day)
         if tag is None:
             await self._store.add_photo_reach_out(conversation.id, said, None)
@@ -672,36 +652,34 @@ class TripPhotos:
 
     async def _tell_waiting(self, conversation: Conversation, row: sqlite3.Row, now: datetime) -> None:
         user_id, character_id, day = row["user_id"], row["character_id"], row["day"]
-        recording = self._activity.begin("trip_photo", user_id, character_id, own_llm=False, exempt=False)
-        lease = self._config.lease()
+        recording = occasion_record(self._activity, user_id, character_id)
         try:
-            with recording.current():
-                said = await self._engine.waiting_for_date(conversation, lease.keys.chat_llm, row["what"])
+            said = await with_chat_llm(
+                self._config,
+                lambda llm: occasions.waiting_for_date(self._engine, conversation, llm, row["what"]),
+                recording,
+            )
         except Exception as e:
             log.warning("telling she waits for a day out failed: %s", type(e).__name__)
-            await recording.finish("failed")
             await self._dates.tried(user_id, character_id, day, now)
             return
-        finally:
-            lease.release()
         await self._dates.reminded(user_id, character_id, day)
         await self._store.add_photo_reach_out(conversation.id, said, None)
         await recording.finish("success")
 
     async def _tell_missed(self, conversation: Conversation, row: sqlite3.Row, now: datetime) -> None:
         user_id, character_id, day = row["user_id"], row["character_id"], row["day"]
-        recording = self._activity.begin("trip_photo", user_id, character_id, own_llm=False, exempt=False)
-        lease = self._config.lease()
+        recording = occasion_record(self._activity, user_id, character_id)
         try:
-            with recording.current():
-                said = await self._engine.missed_date(conversation, lease.keys.chat_llm, row["what"])
+            said = await with_chat_llm(
+                self._config,
+                lambda llm: occasions.missed_date(self._engine, conversation, llm, row["what"]),
+                recording,
+            )
         except Exception as e:
             log.warning("telling of a day out missed failed: %s", type(e).__name__)
-            await recording.finish("failed")
             await self._dates.tried(user_id, character_id, day, now)
             return
-        finally:
-            lease.release()
         await self._dates.told(user_id, character_id, day)
         await self._store.add_photo_reach_out(conversation.id, said, None)
         await recording.finish("success")

@@ -97,9 +97,8 @@ const BACKPACK: Record<string, number> = {
   plush: 1,
   "preserved-flower": 1,
 };
-/** 礼物页上的抽奖次数和重置卡张数。 */
+/** 礼物页上的抽奖次数。 */
 const DRAWS = 3;
-const RESET_CARDS = 1;
 /** 礼物页上今天每日任务的进度：回合数、送出的礼物件数。 */
 const TODAY_TASKS = { turns: 3, gifts: 0 };
 /**
@@ -489,7 +488,7 @@ async function outfits(browser: Browser): Promise<void> {
 }
 
 /**
- * 把演示用户的礼物换成固定的一套：背包只有 BACKPACK，抽奖次数 DRAWS，重置卡 RESET_CARDS，今天每日任务做到
+ * 把演示用户的礼物换成固定的一套：背包只有 BACKPACK，抽奖次数 DRAWS，今天每日任务做到
  * TODAY_TASKS，合起来的成就到 ACHIEVEMENTS_OF_ALL。
  * 先读一次礼物状态，让后端建好这位用户的行、把到今天为止的次数发完，今天再读就不会加了。
  */
@@ -508,7 +507,7 @@ async function stockGifts(context: BrowserContext): Promise<void> {
       db.prepare("DELETE FROM gift_backpacks WHERE user_id = ?").run(id);
       const put = db.prepare("INSERT INTO gift_backpacks (user_id, gift_id, count) VALUES (?, ?, ?)");
       for (const [gift, count] of Object.entries(BACKPACK)) put.run(id, gift, count);
-      db.prepare("UPDATE gift_balances SET draws = ?, reset_cards = ? WHERE user_id = ?").run(DRAWS, RESET_CARDS, id);
+      db.prepare("UPDATE gift_balances SET draws = ? WHERE user_id = ?").run(DRAWS, id);
       // 每日任务和「来过几天」都按北京时间划天。
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
       db.prepare(

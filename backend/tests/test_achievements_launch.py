@@ -1,7 +1,7 @@
 """Achievements (GLOSSARY.md「成就」) worked out once as they launch, from what was recorded
 before: turns, calls that connected, gifts given and her affinity's tiers, data packages
 imported and all; the stages reached unlocked as of then and rewarded in full, a character
-complete given her reset card, the times drawn starting from none. Done once ever, however
+complete given her choice ticket, the times drawn starting from none. Done once ever, however
 often the backend starts again, recording nothing for the dashboard. Driven through the
 backend's external API, the history put straight into a database from before them, as the
 backend starting on it finds it."""
@@ -245,7 +245,7 @@ async def test_the_characters_had_a_turn_with_before_count_together(
     assert achievement(got, "characters")["stages"][0]["unlocked_at"] == LAUNCH.isoformat()
 
 
-async def test_a_character_complete_before_gives_her_reset_card_and_every_draw_in_full(
+async def test_a_character_complete_before_gives_her_choice_ticket_and_every_draw_in_full(
     make_client: ClientFactory, history: History, monkeypatch: pytest.MonkeyPatch
 ):
     with_goals(
@@ -262,11 +262,11 @@ async def test_a_character_complete_before_gives_her_reset_card_and_every_draw_i
     held = await state(client)
 
     assert got is not None
-    assert got["complete"] == {"completed_at": LAUNCH.isoformat(), "reset_cards": 0}
+    assert got["complete"] == {"completed_at": LAUNCH.isoformat(), "choices": 0}
     # The new user's one, then 15 for turns' five stages and one each for the other three:
     # more than the most kept of those given each day.
     assert held["draws"] == 1 + 15 + 3
-    assert held["reset_cards"] == 1
+    assert {"kind": "choice", "count": 1} in held["tickets"]
 
 
 async def test_the_times_drawn_start_from_none(make_client: ClientFactory, history: History):
@@ -310,9 +310,9 @@ async def test_it_is_done_once_however_often_the_backend_starts_again_recording_
     assert held["draws"] == again["draws"] == 2
     assert unlocked(await hers(restart(make_client)), "turns") == [1]
     assert [r.getMessage() for r in caplog.records if r.name == "eidolon.happenings"] == [
-        "achievements launched: 1 users, 1 stages, 1 draw chances, 0 reset cards"
+        "achievements launched: 1 users, 1 stages, 1 draw chances, 0 choice tickets"
     ]
-    assert board["achievements"] == {"stages": 0, "draws": 0, "reset_cards": 0}
+    assert board["achievements"] == {"stages": 0, "draws": 0, "choices": 0}
 
 
 async def test_it_is_done_with_affinity_and_gifts_closed_the_draws_there_once_open(

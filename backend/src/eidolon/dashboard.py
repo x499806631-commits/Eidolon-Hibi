@@ -58,7 +58,7 @@ from eidolon.affinity import LEVEL_STEPS, Judged
 from eidolon.admin_api import Admin
 from eidolon.assembly import Backend
 from eidolon.config import ServiceName
-from eidolon.happenings import DAILY_TASKS
+from eidolon import day_tasks
 from eidolon.photo_prompt import CROSSINGS
 from eidolon.prices import Pricing, cost
 
@@ -386,18 +386,18 @@ def reach_outs(records: Sequence[RecordGroup]) -> dict:
 
 
 def daily_tasks(records: Sequence[RecordGroup]) -> dict[str, int]:
-    """How many times each daily task was done, by its id, in the order of `DAILY_TASKS`."""
-    return {t.id: _count(r for r in records if r.result == t.id) for t in DAILY_TASKS}
+    """How many times each daily task was done, by its id, in the order of the pool (`day_tasks.every_id`)."""
+    return {t: _count(r for r in records if r.result == t) for t in day_tasks.every_id()}
 
 
 def achievements(records: Sequence[RecordGroup]) -> dict[str, int]:
     """How many achievements' stages were unlocked, the draw chances they gave (stage n gives
-    n), and the reset cards characters complete gave (one each)."""
+    n), and the choice tickets characters complete gave (one each)."""
     stages = [r for r in records if r.result != COMPLETE]
     return {
         "stages": _count(stages),
         "draws": sum(stage_of(r.result) * r.count for r in stages),
-        "reset_cards": _count(r for r in records if r.result == COMPLETE),
+        "choices": _count(r for r in records if r.result == COMPLETE),
     }
 
 

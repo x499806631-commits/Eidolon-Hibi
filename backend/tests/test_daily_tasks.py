@@ -44,20 +44,16 @@ async def state(client: httpx.AsyncClient) -> dict:
     return res.json()
 
 
-def task(id: str, progress: float, goal: float, draws: int = 1, tickets: int = 0) -> dict:
-    return {
-        "id": id, "done": progress >= goal, "progress": progress, "goal": goal,
-        "draws": draws, "tickets": tickets,
-    }
+def task(id: str, progress: int, goal: int) -> dict:
+    return {"id": id, "done": progress >= goal, "progress": progress, "goal": goal, "draws": 1}
 
 
-def tasks(turns: int = 0, gifts: int = 0, warm: float = 0.0) -> list[dict]:
-    """The four, as far as `turns` turns, `gifts` gifts and `warm` warmth take them."""
+def tasks(turns: int = 0, gifts: int = 0) -> list[dict]:
+    """The three, as far as `turns` turns and `gifts` gifts take them."""
     return [
         task("one_turn", min(turns, 1), 1),
         task("one_gift", min(gifts, 1), 1),
         task("ten_turns", min(turns, 10), 10),
-        task("warm_day", min(warm, 6), 6, draws=0, tickets=1),
     ]
 
 
@@ -75,6 +71,7 @@ async def test_none_is_done_to_begin_with_and_they_begin_again_at_the_next_midni
     assert (await state(client))["daily_tasks"] == {
         "tasks": tasks(),
         "renews_at": "2026-09-25T16:00:00+00:00",
+        "can_swap": True,
     }
 
 
@@ -177,7 +174,7 @@ async def test_at_midnight_in_beijing_they_begin_again_and_what_was_not_done_is_
 
     assert late["daily_tasks"]["tasks"] == tasks(turns=9)
     assert next_day["daily_tasks"] == {
-        "tasks": tasks(turns=1), "renews_at": "2026-09-26T16:00:00+00:00"
+        "tasks": tasks(turns=1), "renews_at": "2026-09-26T16:00:00+00:00", "can_swap": True,
     }
     # The day's one, and the first task each day; and the tenth turn's achievement stage.
     assert [late["draws"], next_day["draws"]] == [2, 5]
@@ -297,7 +294,7 @@ def rewarded(*daily_tasks: str, at: datetime, stage: tuple[str, int] | None = No
     achievement of hers (by id, with her by turns or gifts), says it was rewarded with."""
     return {
         "draws": len(daily_tasks) + (stage is not None),
-        "reset_cards": 0,
+        "choices": 0,
         "daily_tasks": list(daily_tasks),
         "achievements": [
             {"achievement": a, "character_id": "mano", "stage": n, "draws": n}

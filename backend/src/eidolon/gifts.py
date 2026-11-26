@@ -1,5 +1,5 @@
-"""Gifts (GLOSSARY.md「礼物」「抽奖」「重置卡」): each user's draw chances, what they have drawn
-and their reset cards, the one way into them for the gifts page and the admin console, but
+"""Gifts (GLOSSARY.md「礼物」「抽奖」): each user's draw chances, what they have drawn
+and their tickets, the one way into them for the gifts page and the admin console, but
 for drawing and giving, which count towards the daily tasks and the achievements and so are
 kept with them (`happenings.Happenings.draw`, `Happenings.give`).
 
@@ -18,15 +18,14 @@ with them (`database.USER_DATA`).
 
 A user is rewarded for what they do (`reward`), as daily tasks are done and achievements'
 stages unlocked (`happenings`): each reward given once by its key, its draw chances over and
-above the most kept of those given each day, and its reset cards, never anything of her
+above the most kept of those given each day, and its tickets, never anything of her
 affinity. As the achievements launch, everyone is rewarded for what they did before, open
 or not (`reward_everyone`).
 
-An admin may give every user there is a reset card at once (`grant_reset_cards`), banned
-ones and admins too, but no one user anything on their own. Each grant is kept, when and
-how many, saying nothing of who granted it or to whom: that too is no one's.
+This fork has no reset cards: none is drawn (their 1% gives a ticket), given or used; the
+column and the table of grants are kept only for what was given before.
 
-Each draw uses a chance and gives a reset card, a gift or a ticket (GLOSSARY.md「体验券」), as
+Each draw uses a chance and gives a gift or a ticket (GLOSSARY.md「体验券」), as
 likely as `affinity.DRAW_ODDS` says, any of the rarity's gifts not retired as likely as
 another, any of the kinds of ticket the user can use now (`ticket_kinds`) as likely as
 another, a common gift where they can use none; whom a gift is liked by plays no part. The
@@ -47,7 +46,6 @@ from itertools import accumulate
 from zoneinfo import ZoneInfo
 
 from eidolon.affinity import (
-    BELOW_TRUST,
     DRAW_ODDS,
     DRAWS_PER_DAY,
     HIGHEST,
@@ -71,13 +69,21 @@ log = logging.getLogger(__name__)
 
 _SCHEMA = """
 -- One row per user given any draw chances: how many they have, the day they were last given
--- on (`affinity.day_of`), and how many reset cards they have.
+-- on (`affinity.day_of`); `reset_cards` is left from before this fork took reset cards out.
 CREATE TABLE IF NOT EXISTS gift_balances (
     user_id TEXT PRIMARY KEY REFERENCES users(id),
     draws INTEGER NOT NULL,
     given_on TEXT NOT NULL,
     reset_cards INTEGER NOT NULL DEFAULT 0,
-    since_rare INTEGER NOT NULL DEFAULT 0
+    since_rare INTEGER NOT NULL DEFAULT 0,
+    since_choice INTEGER NOT NULL DEFAULT 0
+);
+-- This fork: each day each user came, in their own time zone, for the choice ticket every
+-- few days give (GLOSSARY.md「自选券」).
+CREATE TABLE IF NOT EXISTS visit_days (
+    user_id TEXT NOT NULL REFERENCES users(id),
+    day TEXT NOT NULL,
+    PRIMARY KEY (user_id, day)
 );
 -- 叶月券第一次到手的时刻（GLOSSARY.md「叶月券」）：好感第一次满就记下，之后不再消失。
 CREATE TABLE IF NOT EXISTS hazuki_unlocked (
@@ -113,13 +119,13 @@ CREATE TABLE IF NOT EXISTS gift_backpacks (
     count INTEGER NOT NULL,
     PRIMARY KEY (user_id, gift_id)
 );
--- One row each time an admin gave every user a reset card: when, and how many were given.
+-- Left from before this fork took reset cards out: each time an admin gave every user one.
 CREATE TABLE IF NOT EXISTS reset_card_grants (
     granted_at TEXT NOT NULL,
     count INTEGER NOT NULL
 );
--- One row per reward each user was given, by its key, given once: how many draw chances and
--- reset cards it gave, and when.
+-- One row per reward each user was given, by its key, given once: how many draw chances it
+-- gave (`reset_cards` left from before reset cards were taken out, 0 now), and when.
 CREATE TABLE IF NOT EXISTS gift_rewards (
     user_id TEXT NOT NULL REFERENCES users(id),
     key TEXT NOT NULL,
@@ -140,6 +146,13 @@ HAZUKI_TICKET = 100.0
 """How close she has to be for the ticket that asks her anything without one (GLOSSARY.md「叶月券」)."""
 
 TICKET = "ticket:"
+
+CHOICE = "choice"
+"""The ticket the user makes any kind they can use as they use it (GLOSSARY.md「自选券」)."""
+CHOICE_PITY = 20
+"""Every so many draws give a choice ticket too, counted apart from the rare gift's (`PITY`)."""
+VISITS_PER_CHOICE = 3
+"""Every so many days the user came give a choice ticket (GLOSSARY.md「自选券」)."""
 """What a ticket of a kind is drawn as: `ticket:letter`."""
 
 
@@ -182,20 +195,6 @@ class GivenToday(Exception):
         super().__init__("今天已经送过她礼物了，明天再送吧")
 
 
-class NoResetCards(Exception):
-    """The user has no reset cards left."""
-
-    def __init__(self) -> None:
-        super().__init__("没有重置卡了")
-
-
-class NoOneToReset(Exception):
-    """No character is below trust with the user: a reset card would bring no one back."""
-
-    def __init__(self) -> None:
-        super().__init__("现在没有低于信任的角色")
-
-
 class NoSuchCharacter(LookupError):
     """There is no such character to give to."""
 
@@ -226,18 +225,19 @@ class Given:
 
 @dataclass(frozen=True)
 class Drawn:
-    """What drawing gave, in the order drawn (a gift's identifier each, or `RESET_CARD`),
+    """What drawing gave, in the order drawn (a gift's identifier each, or `ticket:<kind>`),
     and how many chances are left."""
 
     drawn: list[str]
     draws: int
+    choices: int = 0
+    """The choice tickets drawing this many times since the last gave too (`CHOICE_PITY`)."""
 
     def shown(self) -> dict:
         """As the browser is told it."""
-        return {
+        return ({"choices": self.choices} if self.choices else {}) | {
             "drawn": [
-                {"kind": "reset_card"} if d == RESET_CARD
-                else {"kind": "ticket", "ticket": d.removeprefix(TICKET)} if d.startswith(TICKET)
+                {"kind": "ticket", "ticket": d.removeprefix(TICKET)} if d.startswith(TICKET)
                 else {"kind": "gift", "gift_id": d}
                 for d in self.drawn
             ],
@@ -253,7 +253,6 @@ class GiftState:
     draws: int
     backpack: list[tuple[str, int]]
     """Each gift the user has, in catalog order, and how many."""
-    reset_cards: int
     tickets: list[tuple[str, int]]
     """Each kind of ticket the user has, and how many."""
     to_rare: int
@@ -262,7 +261,7 @@ class GiftState:
     """When the next draw chance is given, kept up to the most or not: none while closed."""
     characters: list[tuple[str, Status]]
     """Each character's affinity with the user, for choosing whom to give to and telling
-    whom a reset card would bring back: none while closed, as affinity shows nothing then."""
+    none while closed, as affinity shows nothing then."""
     rewarded_at: datetime | None
     """When the user was last rewarded (`Gifts.reward`); None if never."""
     a_day: int = DRAWS_PER_DAY
@@ -276,15 +275,9 @@ class GiftState:
             "max_draws": MAX_DRAWS,
             "draws_per_day": self.a_day,
             "backpack": [{"gift_id": g, "count": n} for g, n in self.backpack],
-            "reset_cards": self.reset_cards,
             "tickets": [{"kind": k, "count": n} for k, n in self.tickets],
             "to_rare": self.to_rare,
             "next_draw_at": self.next_draw_at and self.next_draw_at.isoformat(),
-            "resettable": [
-                {"id": c, "tier": status.tier, "cooling": status.cooling}
-                for c, status in self.characters
-                if status.tier in BELOW_TRUST
-            ],
             "characters": [
                 {"id": c, "cooling": status.cooling} | status.shown()
                 for c, status in self.characters
@@ -294,43 +287,20 @@ class GiftState:
 
 
 @dataclass(frozen=True)
-class Reset:
-    """Whom using a reset card brought back, and how many cards are left."""
-
-    brought_back: list[str]
-    reset_cards: int
-
-    def shown(self) -> dict:
-        """As the browser is told it."""
-        return asdict(self)
-
-
-@dataclass(frozen=True)
 class Reward:
     """What a user is given for something they did, once by its `key`: draw chances, over
-    and above the most kept, and reset cards."""
+    and above the most kept, and tickets."""
 
     key: str
     draws: int
-    reset_cards: int = 0
     tickets: int = 0
     """Tickets of the kinds the user can use now, each as likely, if any bear this reward."""
-
-
-@dataclass(frozen=True)
-class Grant:
-    """A time every user was given a reset card: when, and how many were given."""
-
-    granted_at: datetime
-    count: int
-
-    def shown(self) -> dict:
-        """As the admin console is told it."""
-        return {"granted_at": self.granted_at.isoformat(), "count": self.count}
+    choices: int = 0
+    """Choice tickets (GLOSSARY.md「自选券」)."""
 
 
 class Gifts:
-    """Every user's draw chances, backpack and reset cards, kept in the database, next to the
+    """Every user's draw chances, backpack and tickets, kept in the database, next to the
     users they belong to. Drawing, giving and rewarding are bodies of the write tasks they
     are part of (`Happenings`), given the task's connection, so that what they count towards
     is kept with them or not at all."""
@@ -431,11 +401,6 @@ class Gifts:
                     " ON CONFLICT (user_id, kind) DO UPDATE SET count = count + 1",
                     (user_id, d.removeprefix(TICKET)),
                 )
-            elif d == RESET_CARD:
-                db.execute(
-                    "UPDATE gift_balances SET reset_cards = reset_cards + 1 WHERE user_id = ?",
-                    (user_id,),
-                )
             else:
                 db.execute(
                     "INSERT INTO gift_backpacks (user_id, gift_id, count) VALUES (?, ?, 1)"
@@ -443,11 +408,93 @@ class Gifts:
                     (user_id, d),
                 )
         left = draws - len(drawn)
+        (since_choice,) = db.execute(
+            "SELECT since_choice FROM gift_balances WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        since_choice += len(drawn)
+        choices = since_choice // CHOICE_PITY
+        if choices:
+            _add_tickets(db, user_id, CHOICE, choices)
         db.execute(
-            "UPDATE gift_balances SET draws = ?, since_rare = ? WHERE user_id = ?",
-            (left, since_rare, user_id),
+            "UPDATE gift_balances SET draws = ?, since_rare = ?, since_choice = ? WHERE user_id = ?",
+            (left, since_rare, since_choice % CHOICE_PITY, user_id),
         )
-        return Drawn(drawn, left)
+        return Drawn(drawn, left, choices)
+
+    async def visited(self, user_id: str) -> int:
+        """The user came today, in their own time zone: kept once a day, and every
+        `VISITS_PER_CHOICE` days come give a choice ticket, once each, while gifts are open:
+        how many choice tickets coming gave now."""
+        return await self._db.write(self._visited, user_id, self._is_open())
+
+    def _visited(self, db: sqlite3.Connection, user_id: str, is_open: bool) -> int:
+        now = self._clock()
+        db.execute(
+            "INSERT OR IGNORE INTO visit_days (user_id, day) VALUES (?, ?)",
+            (user_id, _user_day(db, user_id, now).isoformat()),
+        )
+        if not is_open:
+            return 0
+        (days,) = db.execute(
+            "SELECT COUNT(*) FROM visit_days WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        given = 0
+        for n in range(VISITS_PER_CHOICE, days + 1, VISITS_PER_CHOICE):
+            new = db.execute(
+                "INSERT INTO gift_rewards (user_id, key, draws, reset_cards, rewarded_at)"
+                " VALUES (?, ?, 0, 0, ?) ON CONFLICT (user_id, key) DO NOTHING",
+                (user_id, f"visits:{n}", now.isoformat()),
+            ).rowcount
+            if new:
+                _add_tickets(db, user_id, CHOICE, 1)
+                given += 1
+        return given
+
+    async def choosable(self, user_id: str) -> list[str]:
+        """The kinds of ticket a choice ticket may be made now (GLOSSARY.md「自选券」)."""
+        kinds = await self._db.read(lambda db: list(self._ticket_kinds(db, user_id)))
+        return list(dict.fromkeys(kinds))
+
+    async def choose(self, user_id: str, kind: str) -> int:
+        """Make one of the user's choice tickets a ticket of `kind`, one they can use now:
+        how many choice tickets are left. Raises NoTickets if they have none, or `kind` is
+        none they can use."""
+        await self.refuse_unless_open()
+        return await self._db.write(self._choose, user_id, kind)
+
+    def _choose(self, db: sqlite3.Connection, user_id: str, kind: str) -> int:
+        if kind == CHOICE or kind not in set(self._ticket_kinds(db, user_id)):
+            raise NoTickets()
+        left = take_ticket(db, user_id, CHOICE)
+        _add_tickets(db, user_id, kind, 1)
+        return left
+
+    async def ordinary_gift(self, user_id: str) -> str | None:
+        """The most ordinary gift in the user's backpack: of the commonest rarity there,
+        the one they have most of; None if it is empty (GLOSSARY.md「叶月补领」)."""
+        held = await self._db.read(_backpack_of, user_id)
+        order = {"common": 0, "uncommon": 1, "rare": 2}
+        known = [(g, n) for g, n in held if g in self._catalog]
+        if not known:
+            return None
+        return min(known, key=lambda gn: (order.get(self._catalog[gn[0]].rarity, 9), -gn[1], gn[0]))[0]
+
+    def take_gift(self, db: sqlite3.Connection, user_id: str, gift_id: str) -> int:
+        """Take one of the gift from the user's backpack through `db`: how many are left.
+        Raises NoneLeft if they have none."""
+        taken = db.execute(
+            "UPDATE gift_backpacks SET count = count - 1"
+            " WHERE user_id = ? AND gift_id = ? AND count > 0 RETURNING count",
+            (user_id, gift_id),
+        ).fetchone()
+        if taken is None:
+            raise NoneLeft()
+        return taken[0]
+
+    def likes(self, character_id: str, gift_id: str) -> bool:
+        """Whether she likes the gift."""
+        character = self._characters.get(character_id)
+        return character is not None and gift_id in character.liked_gifts
 
     def refuse_unknown(self, gift_id: str, character_id: str) -> None:
         """Raise NoSuchCharacter for no such character, NoneLeft for no such gift: before
@@ -555,16 +602,6 @@ class Gifts:
         """Give back gifts taken for a favor that did not come about."""
         await self._db.write(put_back_gifts, user_id, list(gift_ids))
 
-    async def use_reset_card(self, user_id: str) -> Reset:
-        """Use one of the user's reset cards, bringing every character below trust with them
-        now back to it (`Affinities.reset`), in one transaction: should no one be below
-        trust by now, or bringing them back fail, the card is still theirs, so two using the
-        last card at once use it once. It leaves no trace: no gift record, no conversation
-        event. Raises GiftsClosed if gifts are not open, NoResetCards if the user has none,
-        NoOneToReset if no one is below trust."""
-        await self.refuse_unless_open()
-        return await self._db.write(self._use_reset_card, user_id)
-
     def reward(
         self,
         db: sqlite3.Connection,
@@ -616,18 +653,6 @@ class Gifts:
                 given.append((user_id, r))
         return given
 
-    async def grant_reset_cards(self) -> Grant:
-        """Give every user there is now a reset card, banned ones and admins too, all at
-        once, so that whoever signs up meanwhile gets none; one who has had no draw chances
-        yet is given the new user's one too, that day. Raises GiftsClosed if gifts are not
-        open."""
-        await self.refuse_unless_open()
-        return await self._db.write(_grant_reset_cards, self._clock())
-
-    async def last_grant(self) -> Grant | None:
-        """The latest time every user was given a reset card; None if never."""
-        return await self._db.read(_last_grant)
-
     def _notice(self, db: sqlite3.Connection, is_open: bool) -> None:
         """`notice`, gifts being open now or not as `is_open` says, through `db`."""
         if _noticed(db, is_open):
@@ -662,7 +687,7 @@ class Gifts:
             elif _due(db, user_id, today):
                 return None
         row = db.execute(
-            "SELECT draws, reset_cards, since_rare FROM gift_balances WHERE user_id = ?",
+            "SELECT draws, since_rare FROM gift_balances WHERE user_id = ?",
             (user_id,),
         ).fetchone()
         tickets = list(db.execute(
@@ -692,7 +717,7 @@ class Gifts:
                 (user_id,),
             ).fetchall()
         )
-        draws, reset_cards, since_rare = row or (0, 0, 0)
+        draws, since_rare = row or (0, 0)
         backpack = [(g, held[g]) for g in self._catalog if g in held]
         # Open where affinity is on: what is shown of her affinity is shown while open.
         characters = [
@@ -701,26 +726,13 @@ class Gifts:
         ]
         next_draw_at = _next_local_day(now, zone) if is_open else None
         return GiftState(
-            is_open, draws, backpack, reset_cards, [(k, n) for k, n in tickets],
+            is_open, draws, backpack, [(k, n) for k, n in tickets],
             PITY - since_rare, next_draw_at, characters, _last_rewarded(db, user_id),
             _draws_a_day(db, user_id),
         )
 
-    def _use_reset_card(self, db: sqlite3.Connection, user_id: str) -> Reset:
-        taken = db.execute(
-            "UPDATE gift_balances SET reset_cards = reset_cards - 1"
-            " WHERE user_id = ? AND reset_cards > 0 RETURNING reset_cards",
-            (user_id,),
-        ).fetchone()
-        if taken is None:
-            raise NoResetCards()
-        brought_back = self._affinities.reset(db, user_id, self._characters)
-        if not brought_back:
-            raise NoOneToReset()
-        return Reset(brought_back, taken[0])
-
     def _draw_one(self, kinds: Sequence[str], pity: bool = False) -> str:
-        """What one draw gives: `RESET_CARD`, a ticket of one of `kinds` (`ticket:<kind>`),
+        """What one draw gives: a ticket of one of `kinds` (`ticket:<kind>`),
         or the identifier of a gift not retired; a rare one if `pity`."""
         if pity:
             kind: str = "rare"
@@ -729,9 +741,7 @@ class Gifts:
             kind = next(
                 k for k, upto in zip(DRAW_ODDS, accumulate(DRAW_ODDS.values())) if number < upto
             )
-        if kind == RESET_CARD:
-            return RESET_CARD
-        if kind == "ticket":
+        if kind in (RESET_CARD, "ticket"):  # 这个分支没有重置卡：那 1% 也出体验券
             if kinds:
                 return TICKET + kinds[self._random(len(kinds))]
             kind = "common"
@@ -753,6 +763,18 @@ def _open(db: sqlite3.Connection) -> None:
     columns = {row[1] for row in db.execute("PRAGMA table_info(gift_balances)")}
     if "since_rare" not in columns:
         db.execute("ALTER TABLE gift_balances ADD COLUMN since_rare INTEGER NOT NULL DEFAULT 0")
+    if "since_choice" not in columns:
+        db.execute(
+            "ALTER TABLE gift_balances ADD COLUMN since_choice INTEGER NOT NULL DEFAULT 0"
+        )
+
+
+def _add_tickets(db: sqlite3.Connection, user_id: str, kind: str, count: int) -> None:
+    db.execute(
+        "INSERT INTO gift_tickets (user_id, kind, count) VALUES (?, ?, ?)"
+        " ON CONFLICT (user_id, kind) DO UPDATE SET count = count + excluded.count",
+        (user_id, kind, count),
+    )
 
 
 def take_ticket(db: sqlite3.Connection, user_id: str, kind: str) -> int:
@@ -852,7 +874,7 @@ def _credit(
         "INSERT INTO gift_rewards"
         " (user_id, key, draws, reset_cards, rewarded_at) VALUES (?, ?, ?, ?, ?)"
         " ON CONFLICT (user_id, key) DO NOTHING",
-        (user_id, reward.key, reward.draws, reward.reset_cards, now.isoformat()),
+        (user_id, reward.key, reward.draws, 0, now.isoformat()),
     ).rowcount
     if not new:
         return None
@@ -869,10 +891,10 @@ def _credit(
             (user_id, kind),
         )
         tickets.append(kind)
+    if reward.choices:
+        _add_tickets(db, user_id, CHOICE, reward.choices)
     db.execute(
-        "UPDATE gift_balances SET draws = draws + ?,"
-        " reset_cards = reset_cards + ? WHERE user_id = ?",
-        (draws, reward.reset_cards, user_id),
+        "UPDATE gift_balances SET draws = draws + ? WHERE user_id = ?", (draws, user_id),
     )
     return tickets
 
@@ -883,30 +905,6 @@ def _last_rewarded(db: sqlite3.Connection, user_id: str) -> datetime | None:
         "SELECT MAX(rewarded_at) FROM gift_rewards WHERE user_id = ?", (user_id,)
     ).fetchone()
     return at and datetime.fromisoformat(at)
-
-
-def _grant_reset_cards(db: sqlite3.Connection, now: datetime) -> Grant:
-    # Writing first holds the database for writing until done: no one signs up in between.
-    given = db.execute("UPDATE gift_balances SET reset_cards = reset_cards + 1").rowcount
-    unbalanced = db.execute(
-        "SELECT id FROM users WHERE id NOT IN (SELECT user_id FROM gift_balances)"
-    ).fetchall()
-    for (user_id,) in unbalanced:
-        _start(db, user_id, _user_day(db, user_id, now), reset_cards=1)
-    grant = Grant(now, given + len(unbalanced))
-    db.execute(
-        "INSERT INTO reset_card_grants (granted_at, count) VALUES (?, ?)",
-        (now.isoformat(), grant.count),
-    )
-    return grant
-
-
-def _last_grant(db: sqlite3.Connection) -> Grant | None:
-    row = db.execute(
-        "SELECT granted_at, count FROM reset_card_grants"
-        " ORDER BY granted_at DESC, rowid DESC LIMIT 1"
-    ).fetchone()
-    return row and Grant(datetime.fromisoformat(row[0]), row[1])
 
 
 def _due(db: sqlite3.Connection, user_id: str, today: date) -> bool:
@@ -948,12 +946,11 @@ def _draws_a_day(db: sqlite3.Connection, user_id: str) -> int:
     return DRAWS_PER_DAY - 1 + badges.perk_of(badges.earned_count(db, user_id))
 
 
-def _start(db: sqlite3.Connection, user_id: str, today: date, reset_cards: int = 0) -> None:
-    """Give a user who has had no draw chances yet the new user's one, `today`, and
-    `reset_cards`, through `db`."""
+def _start(db: sqlite3.Connection, user_id: str, today: date) -> None:
+    """Give a user who has had no draw chances yet the new user's one, `today`, through `db`."""
     db.execute(
-        "INSERT INTO gift_balances (user_id, draws, given_on, reset_cards) VALUES (?, ?, ?, ?)",
-        (user_id, DRAWS_PER_DAY, today.isoformat(), reset_cards),
+        "INSERT INTO gift_balances (user_id, draws, given_on) VALUES (?, ?, ?)",
+        (user_id, DRAWS_PER_DAY, today.isoformat()),
     )
 
 
@@ -964,3 +961,12 @@ def _opened_on(db: sqlite3.Connection, today: date) -> date | None:
     if row is None or row[0] is None:
         return None
     return min(day_of(datetime.fromisoformat(row[0])), today)
+
+
+def _backpack_of(db: sqlite3.Connection, user_id: str) -> list[tuple[str, int]]:
+    return [
+        (row[0], row[1]) for row in db.execute(
+            "SELECT gift_id, count FROM gift_backpacks WHERE user_id = ? AND count > 0",
+            (user_id,),
+        )
+    ]

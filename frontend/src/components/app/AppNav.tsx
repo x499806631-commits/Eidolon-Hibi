@@ -4,6 +4,7 @@ import NextLink from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type MouseEvent } from "react";
 
+import { MobilePairDialog } from "@/components/app/MobilePairDialog";
 import { opensNewTab, useDirectory } from "@/components/conversations/ConversationDirectory";
 import { Button } from "@/components/ui/button";
 import { copy } from "@/i18n";
@@ -19,6 +20,7 @@ import {
   GitHubIcon,
   HomeIcon,
   MapIcon,
+  MobileCompanionIcon,
   SettingsIcon,
 } from "@/theme/icons";
 
@@ -42,6 +44,7 @@ const DOTTED: Partial<Record<NavItem, string>> = {
  * （DESIGN.md「Layout」）。窄屏由 CSS 藏起来，换成 dock。通话层只盖住它右边，展开时它照样能点（见 NavLinks）。
  */
 export function NavRail() {
+  const [pairOpen, setPairOpen] = useState(false);
   return (
     <nav
       aria-label={copy.nav.label}
@@ -49,6 +52,16 @@ export function NavRail() {
     >
       <NavLinks className="w-16 gap-1 rounded-lg py-1" />
       <div className="flex-1" />
+      <Button
+        variant="ghost"
+        size="icon-lg"
+        aria-label={copy.settings.mobile.label}
+        title={copy.settings.mobile.label}
+        onClick={() => setPairOpen(true)}
+      >
+        <MobileCompanionIcon />
+      </Button>
+      <MobilePairDialog open={pairOpen} onOpenChange={setPairOpen} />
       {/* 新标签页打开：通话照常（外壳的去处规则）。 */}
       <Button
         variant="ghost"

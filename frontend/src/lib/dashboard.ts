@@ -283,10 +283,10 @@ export function dailyTaskTiles(section: DailyTasksSection | null): { id: string;
 }
 
 /** The dashboard's achievements, beside the daily tasks: how many stages were unlocked, the draw
- * chances they gave, and the reset cards characters complete gave. */
-export type AchievementsSection = { stages: number; draws: number; reset_cards: number };
+ * chances they gave, and the choice tickets characters complete gave. */
+export type AchievementsSection = { stages: number; draws: number; choices: number };
 
-const ACHIEVEMENT_TILE_IDS = ["stages", "draws", "reset_cards"] as const;
+const ACHIEVEMENT_TILE_IDS = ["stages", "draws", "choices"] as const;
 
 /** The achievements' tiles, as the page shows them after the daily tasks'; none where they are empty. */
 export function achievementTiles(section: AchievementsSection | null): { id: string; label: string; value: string }[] {

@@ -1,8 +1,7 @@
-// 礼物（GLOSSARY.md「礼物」「抽奖」「重置卡」）：礼物页读到的状态，和页上那几句话怎么拼、我的礼物怎么筛。
+// 礼物（GLOSSARY.md「礼物」「抽奖」）：礼物页读到的状态，和页上那几句话怎么拼、我的礼物怎么筛。
 // 抽奖次数每天在制作人的时区 0 点发 1 次（没设时区的按北京时间），最多攒 7 次，后端读取时补发；做每日任务给的不受这个上限约束；下次什么时候到账
 // 由后端给出，按制作人的时区写成「今天 / 明天 HH:MM」，写法和冷却解除时刻一样。
 // 送礼一次一件，送出后页面底部那条提示的话也在这里拼。对话页上的送礼入口跳到礼物页时带着谁、从哪段对话来。
-// 重置卡自己用：把所有低于信任的角色拉回信任，重置卡条上那句话也在这里拼。
 
 import { api, json } from "@/lib/api";
 import { cueText, untilText, type AffinityChange, type AffinityStatus, type Tier } from "@/lib/affinity";
@@ -24,13 +23,10 @@ export type GiftInfo = { id: string; name: string; category: Category; rarity: R
 /** 一位角色现在的好感度，送礼时选人用：档位、是否冷却、冷却的解除时刻（ISO，不在冷却是 null）。 */
 export type GiftCharacter = { id: string; tier: Tier; cooling: boolean; cooldown_until: string | null };
 
-/** 现在用重置卡会拉回的一位：她现在的档位（疏远或冷淡）、是否冷却。 */
-export type Resettable = { id: string; tier: Tier; cooling: boolean };
-
 /** 背包里的一件礼物和它的件数。 */
 export type Owned = { gift_id: string; count: number };
 
-/** 读礼物状态接口给的。没开放（`open` 为 false）时照样给已有的次数、背包和重置卡，角色是空的。 */
+/** 读礼物状态接口给的。没开放（`open` 为 false）时照样给已有的次数、背包和券，角色是空的。 */
 export type GiftState = {
   open: boolean;
   draws: number;
@@ -39,15 +35,14 @@ export type GiftState = {
   draws_per_day?: number;
   /** 只列持有的，按目录的顺序。 */
   backpack: Owned[];
-  reset_cards: number;
   /** 持有的体验券（GLOSSARY.md「体验券」），每种几张。 */
   tickets: HeldTicket[];
+  /** 自选券现在能变成的几种（GLOSSARY.md「自选券」）；旧的后端没有这一项。 */
+  choosable?: TicketKind[];
   /** 最多再抽几次一定出稀有礼物（GLOSSARY.md「保底」）。 */
   to_rare: number;
   /** 下次发抽奖次数的时刻（ISO，制作人那边的 0 点），攒满了也照样给；没开放时是 null。 */
   next_draw_at: string | null;
-  /** 现在用重置卡会拉回的角色；没开放时是空的。 */
-  resettable: Resettable[];
   characters: GiftCharacter[];
   /** 今天的每日任务；没开放时是 null。 */
   daily_tasks: DailyTasks | null;
@@ -57,11 +52,12 @@ export type GiftState = {
   rewarded_at: string | null;
 };
 
-/** 抽一次抽到的：一件礼物、一张重置卡，或一张体验券。 */
-export type Drawn = { kind: "gift"; gift_id: string } | { kind: "reset_card" } | { kind: "ticket"; ticket: TicketKind };
+/** 抽一次抽到的：一件礼物，或一张券（很少见，GLOSSARY.md「体验券」）。 */
+export type Drawn = { kind: "gift"; gift_id: string } | { kind: "ticket"; ticket: TicketKind };
 
 /** 抽奖接口给的：按抽出的顺序排的结果、抽完还剩几次（连同这次到账的），和这次抽奖到账了什么（没有是 null）。 */
-export type DrawResult = { drawn: Drawn[]; draws: number; rewarded: Rewarded | null };
+/** 抽奖的结果；`choices` 是这次抽满 20 次另外给的自选券（GLOSSARY.md「自选券」）。 */
+export type DrawResult = { drawn: Drawn[]; draws: number; rewarded: Rewarded | null; choices?: number };
 
 /** 读礼物状态；后端读的时候把到今天（制作人那边的日期）为止该发的次数补上。 */
 export async function getGiftState(): Promise<GiftState> {
@@ -82,15 +78,6 @@ export async function drawGifts(all: boolean): Promise<DrawResult> {
       body: JSON.stringify({ all }),
     }),
   );
-}
-
-/**
- * 用一张重置卡。没开放时抛 `giftsClosed` 的 ApiError；没有卡了、现在没有低于信任的角色
- * （确认框打开期间她自己回到了信任）是 409，都不扣卡。
- */
-export async function spendResetCard(): Promise<void> {
-  // 接口还给拉回了谁、剩几张；礼物页用完重新读一遍状态，不看这些。
-  await json(await api("/api/gifts/resets", { method: "POST" }));
 }
 
 /** 送礼接口给的：记录放进了哪段对话、这次的变化（没有胶囊时是 null）、她现在的好感度、这件还剩几件、这次到账了什么（没有是 null）。 */
@@ -168,12 +155,6 @@ export function drawNote(draws: number, max: number, next: string, perDay = 1): 
   if (draws <= 0) return t.none(next, perDay);
   if (draws >= max) return t.full;
   return t.usual(next, max, perDay);
-}
-
-/** 重置卡条上那句：现在用会拉回几位，一位都没有时留着以后用。 */
-export function resetNote(resettable: number): string {
-  const t = copy.gifts.resetCards.notes;
-  return resettable > 0 ? t.some(resettable) : t.none;
 }
 
 /** 「还没有礼物」下面那句：有次数时叫人抽一次，没有时说下次什么时候发（`next`，同 `drawNote`）。 */

@@ -1,5 +1,5 @@
 // 成就（GLOSSARY.md「成就」）：她的对话页面板和礼物页那一小节里，每一行怎么写。一个成就分几个阶段，按序号解锁，
-// 第 n 阶段给 n 次抽奖；她按角色算的阶段全部解锁叫集齐，另给重置卡。门槛、奖励、解锁了哪几个都由后端给，这里只管
+// 第 n 阶段给 n 次抽奖；她按角色算的阶段全部解锁叫集齐，另给一张自选券。门槛、奖励、解锁了哪几个都由后端给，这里只管
 // 写成一行：名字、阶段点、只写下一个阶段的进度、下一阶段的奖励。档位只有档位名，不给好感度的数值。
 //
 // 新解锁的点：看过只记在这台设备上，和导航「礼物」上的点同一套存法（lib/seenOnDevice）：按用户、按范围（某位角色的
@@ -18,8 +18,8 @@ export type AchievementStage = { goal: number | Tier; draws: number; unlocked_at
 /** 一个成就：id、累计进度（通话是秒，档位类是到过的最高档位、一个没到过是 null）、按序号排的阶段。 */
 export type Achievement = { id: string; progress: number | Tier | null; stages: AchievementStage[] };
 
-/** 集齐那一行：集齐的时刻（ISO，没集齐是 null）、集齐给几张重置卡（这位角色的已经给过就是 0，一辈子只给一次）。 */
-export type Complete = { completed_at: string | null; reset_cards: number };
+/** 集齐那一行：集齐的时刻（ISO，没集齐是 null）、集齐给几张自选券（这位角色的已经给过就是 0，一辈子只给一次）。 */
+export type Complete = { completed_at: string | null; choices: number };
 
 /** 读她的成就接口给的：她按角色算的四个，和集齐那一行。开关关着时接口给 null。 */
 export type HerAchievements = { achievements: Achievement[]; complete: Complete };
@@ -39,7 +39,7 @@ export type AchievementRow = {
   reward: string | null;
 };
 
-/** 集齐那一行：集齐了没有、「集齐」或「集齐了」、没集齐而且还会给时右边的「重置卡 ×n」。 */
+/** 集齐那一行：集齐了没有、「集齐」或「集齐了」、没集齐而且还会给时右边的「自选券 ×n」。 */
 export type CompleteRow = { isComplete: boolean; name: string; reward: string | null };
 
 /**
@@ -67,7 +67,7 @@ export function completeRow(complete: Complete): CompleteRow {
   return {
     isComplete,
     name: isComplete ? t.completed : t.complete,
-    reward: isComplete || complete.reset_cards === 0 ? null : t.resetCards(complete.reset_cards),
+    reward: isComplete || complete.choices === 0 ? null : t.choices(complete.choices),
   };
 }
 

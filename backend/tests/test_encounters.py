@@ -8,7 +8,7 @@ from dataclasses import replace
 import httpx
 
 from eidolon.config import Settings
-from eidolon.engine import WANTS_TO_GREET_ENCOUNTER
+from eidolon.occasions import WANTS_TO_GREET_ENCOUNTER
 from tests.conftest import ClientFactory
 from tests.fakes import FakeBackgroundLLM, FakeClock, FakeLLM, context_of
 from tests.test_delete_account import user_id

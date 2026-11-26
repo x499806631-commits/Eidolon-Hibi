@@ -23,8 +23,6 @@ from eidolon.gifts import (
     NoDraws,
     GivenToday,
     NoneLeft,
-    NoOneToReset,
-    NoResetCards,
     NoSuchCharacter,
 )
 from eidolon.sessions import UserId
@@ -50,8 +48,6 @@ def add_gift_routes(app: FastAPI, backend: Backend) -> None:
     @app.exception_handler(NoDraws)
     @app.exception_handler(NoneLeft)
     @app.exception_handler(GivenToday)
-    @app.exception_handler(NoResetCards)
-    @app.exception_handler(NoOneToReset)
     async def none_to_use(_: Request, e: Exception) -> JSONResponse:
         return JSONResponse({"detail": str(e)}, status_code=409)
 
@@ -69,6 +65,7 @@ def add_gift_routes(app: FastAPI, backend: Backend) -> None:
         daily_tasks = await happenings.daily_tasks(user_id)
         of_all = await happenings.of_all(user_id)
         return (await gifts.state(user_id)).shown() | {
+            "choosable": await gifts.choosable(user_id),
             "daily_tasks": daily_tasks and daily_tasks.shown(),
             "achievements": of_all and [p.shown() for p in of_all],
         }
@@ -104,24 +101,9 @@ def add_gift_routes(app: FastAPI, backend: Backend) -> None:
         achieved = await happenings.hers(user_id, character_id)
         return achieved and achieved.shown()
 
-    @app.post("/api/gifts/resets")
-    async def use_reset_card(user_id: UserId) -> dict:
-        """Use a reset card: whom it brought back to trust, and how many cards are left."""
-        return (await gifts.use_reset_card(user_id)).shown()
-
     @app.get("/api/admin/gifts")
     async def read_admin_gifts(_: Admin) -> dict:
-        """How many users there are now, each to be given a reset card; when they last were,
-        and how many; and whether gifts are open."""
+        """How many users there are now, and whether gifts are open."""
         users = await store.list_users()
-        last = await gifts.last_grant()
-        return {
-            "users": len(users),
-            "last_grant": last and last.shown(),
-            "open": backend.config.affinity_on,
-        }
+        return {"users": len(users), "open": backend.config.affinity_on}
 
-    @app.post("/api/admin/gifts/reset-card-grants")
-    async def grant_reset_cards(_: Admin) -> dict:
-        """Give every user there is now a reset card: when, and how many were given."""
-        return (await gifts.grant_reset_cards()).shown()

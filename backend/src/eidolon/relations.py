@@ -242,8 +242,9 @@ class Relations:
             return None
         return await self.related(user_id, character_id)
 
-    def prompt(self, ties: Iterable[Tie], character: Character) -> str | None:
-        """The prompt section telling her how she stands with the others; None for none."""
+    def prompt(self, ties: Iterable[Tie], character: Character, *, lean: bool = False) -> str | None:
+        """The prompt section telling her how she stands with the others; None for none. The
+        lean version (GLOSSARY.md「提示词版本」) keeps only the latest change of each tie."""
         lines = []
         for tie in ties:
             other = self._characters.get(tie.other_id)
@@ -252,22 +253,31 @@ class Relations:
             head = f"- {other.name}" + (f"（同组合 {tie.unit}）" if tie.unit else "")
             body = tie.canon or ("同组合的伙伴。" if tie.unit else "")
             lines.append(f"{head}：{body}" if body else head)
-            lines += [f"  后来：{c}" for c in tie.changes]
+            changes = tie.changes[-1:] if lean else tie.changes
+            lines += [f"  后来：{c}" for c in changes]
         if not lines:
             return None
-        return (
-            f"# 你和事务所里其他人的关系\n这是{character.name}眼中的她们，聊到时照这个来，"
-            "不要说错称呼和关系；「后来」是你们之间最近的变化。\n" + "\n".join(lines)
+        explained = (
+            "聊到时照这个来，别说错称呼和关系。" if lean
+            else f"这是{character.name}眼中的她们，聊到时照这个来，不要说错称呼和关系；「后来」是你们之间最近的变化。"
         )
+        return "# 你和事务所里其他人的关系\n" + explained + "\n" + "\n".join(lines)
 
-    def news_lines(self, news: Iterable[News], timezone: str) -> list[str]:
-        """What she is told of the news she heard, a line each."""
+    def news_lines(self, news: Iterable[News], timezone: str, *, lean: bool = False) -> list[str]:
+        """What she is told of the news she heard, a line each; shorter in the lean version
+        (GLOSSARY.md「提示词版本」)."""
         lines = []
         for item in news:
             other = self._characters.get(item.about_id)
             if other is None:
                 continue
             local = item.at.astimezone(ZoneInfo(timezone))
+            if lean:
+                lines.append(
+                    f"你听说（{local.month}月{local.day}日）：{item.text}。"
+                    "（不是制作人说的；合适时用听说的口吻提一句，别每次都提。）"
+                )
+                continue
             lines.append(
                 f"你听说（{local.month}月{local.day}日）：{item.text}。这是从{other.name}那里或者大家之间"
                 "传开的，不是制作人告诉你的；合适的时候可以自然地提一句，用听说的口吻，不要每次都提。"

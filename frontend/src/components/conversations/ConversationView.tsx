@@ -40,6 +40,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { didToday } from "@/lib/dailyTasks";
 import { readableKey } from "@/lib/readAloud";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { copy } from "@/i18n";
@@ -84,7 +85,7 @@ import { FocusSetup } from "./FocusSetup";
 import { FocusTimerBar } from "./FocusTimerBar";
 import { EVENT_ICONS, eventText } from "./EventIcon";
 import { LiveCallLayer } from "./CallLayer";
-import { ErrandButton } from "./ErrandButton";
+import { CatchUpButton } from "./CatchUpButton";
 import { OutfitPicker } from "./OutfitPicker";
 import { PastConversations } from "./PastConversations";
 import { PhotoBlock } from "./PhotoBlock";
@@ -273,7 +274,7 @@ export function ConversationView({
           )
         )}
       </div>
-      {character.id === "hazuki" && <ErrandButton headerKey={headerKey} />}
+      {character.id === "hazuki" && <CatchUpButton headerKey={headerKey} />}
       {phoneKey}
       {trophy && <TrophyCue key={trophy.key} trophy={trophy} isReducedMotion={isReducedMotion} />}
       {/* 礼貌的 live region 一直在，奖杯出现时读「成就，抽奖 +n」；按 key 换节点，同样的 n 再来一次也读 */}
@@ -546,6 +547,7 @@ export function ConversationView({
         start={(minutes) => {
           setSettingUpFocus(false);
           setFocusMinutes(minutes);
+          void didToday("focus"); // 今天能做点什么（GLOSSARY.md「每日任务」）
         }}
       />
       <AchievementsPanel

@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from eidolon.config import Settings
-from eidolon.engine import (
+from eidolon.occasions import (
     WANTS_TO_ANSWER_DATE, WANTS_TO_SEND_ASKED_PHOTO, WANTS_TO_TALK_MISSED_DATE, WITH_YOU_THIS_TIME,
 )
 from eidolon.outfit_tags import OutfitTags, VisionSettings, cleaned

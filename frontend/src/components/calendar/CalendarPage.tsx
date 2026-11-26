@@ -10,6 +10,7 @@ import { useDirectory } from "@/components/conversations/ConversationDirectory";
 import { useProducerTimezone } from "@/components/conversations/useProducerTimezone";
 import { Button } from "@/components/ui/button";
 import { copy } from "@/i18n";
+import { didToday } from "@/lib/dailyTasks";
 import { getProfile, type Birthday, type Character } from "@/lib/api";
 import {
   fulfilPromise,
@@ -42,6 +43,8 @@ type Characters = Map<string, Character>;
  * 偶像的生日那行可以直接去找她。哪天是今天按制作人的时区算。
  */
 export function CalendarPage() {
+  // 今天能做点什么（GLOSSARY.md「每日任务」）：来这一页看过就算
+  useEffect(() => void didToday("view_calendar"), []);
   const timeZone = useProducerTimezone();
   const today = useMemo(() => todayIn(timeZone, new Date()), [timeZone]);
   // 翻到的月份；还没翻过时跟着今天走（时区从档案读到以后今天可能换一天）。
