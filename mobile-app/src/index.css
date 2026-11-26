@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-japanese: "LINE Seed JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", var(--font-sans);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-destructive: var(--destructive);
+
+  --color-producer-ink: var(--producer-ink);
+  --color-on-producer-ink: var(--on-producer-ink);
+  --color-bubble-her: var(--bubble-her);
+  --color-hangup: var(--hangup);
+
+  --color-her-wall: var(--her-wall);
+  --color-her-mark: var(--her-mark);
+  --color-her-button: var(--her-button);
+  --color-her-button-fg: var(--her-button-fg);
+  --color-her-call-deep: var(--her-call-deep);
+}
+
+:root {
+  color-scheme: light;
+  --background: #fbfcfe;
+  --foreground: #14171d;
+  --card: #ffffff;
+  --card-foreground: #14171d;
+  --muted: #f2f4f7;
+  --muted-foreground: #667085;
+  --border: #e6e9ef;
+  --primary: #1c2a4a;
+  --primary-foreground: #fbfcfe;
+  --destructive: #c8283c;
+
+  --producer-ink: #1c2a4a;
+  --on-producer-ink: #fbfcfe;
+  --bubble-her: #ffffff;
+  --hangup: #c8283c;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #14171d;
+  --foreground: #f4f6fa;
+  --card: #1b1f27;
+  --card-foreground: #f4f6fa;
+  --muted: #242934;
+  --muted-foreground: #9ca4b4;
+  --border: #2c3342;
+  --primary: #a9c6f5;
+  --primary-foreground: #14171d;
+  --destructive: #e0485a;
+
+  --producer-ink: #a9c6f5;
+  --on-producer-ink: #14171d;
+  --bubble-her: #272c38;
+  --hangup: #c8283c;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}

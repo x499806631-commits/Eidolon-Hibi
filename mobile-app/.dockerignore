@@ -1,0 +1,10 @@
+node_modules
+dist
+release
+android/.gradle
+android/build
+android/app/build
+android/app/src/main/assets/public
+android/local.properties
+.git
+.DS_Store

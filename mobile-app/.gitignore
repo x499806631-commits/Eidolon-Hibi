@@ -1,0 +1,13 @@
+node_modules/
+dist/
+public/sounds/
+public/vendor/
+release/*.apk
+release/*.keystore
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/public/
+android/keystore/*.jks
+android/local.properties
+.DS_Store
