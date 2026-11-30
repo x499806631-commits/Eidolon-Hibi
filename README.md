@@ -22,6 +22,9 @@
 - **约会当天的日记上锁**：那一天的日记整篇要用日记钥匙才能打开。
 - **每日任务**：每天三个、可换一次、有自选券；漏掉的可以让她「补领」。
 - **出图画风**：统一成 galgame CG 风格（可在配置里换）。
+- **SC Line 安卓手机伴侣 APP（`mobile-app/`）**：把 283 事务所装进口袋，与电脑端共用同一份聊天、好感与记忆存档。
+  支持左下角「手机伴侣」弹窗扫码直下 APK 与 6 位码绑定、纯语音 / Spine 3.6 动态立绘视频通话中途无缝互切、锁屏语音保活、纯语音听筒贴耳自动息屏、安卓锁屏主动搭话系统通知，以及 Windows `start.bat` 启动前防火墙与防休眠一键自检修复。
+  👉 **安装、同 Wi-Fi 直连与出门免费异地组网（EasyTier / 贝锐蒲公英 / Tailscale）保姆级教程**：[**`手机APP使用与组网教程.md`**](手机APP使用与组网教程.md)
 
 上面这些之外，引擎本身也被拆开了：叶月的发言、她的自主发言（照片／约会／偶遇）、
 借模型钥匙的记录流程各自独立成模块，`engine.py` 只留对话引擎。
@@ -82,10 +85,14 @@ docker compose exec backend eidolon story sync
 ```
 backend/     FastAPI + pipecat 后端（含 tests/）
 frontend/    Next.js 前端（含 tests/）
+mobile-app/  SC Line 安卓伴侣 APP 源码（Capacitor 7 + React + Kotlin 原生保活与通知）
 characters/  角色配置
 docs/        GLOSSARY、DESIGN、配置、部署、ADR
-deploy/      Dockerfile 与入口脚本
+deploy/      Dockerfile、入口脚本与 Windows 启动前自检面板（preflight-check.ps1）
 scripts/     运维脚本
+start.bat    Windows 一键启动器（自动执行防火墙/休眠/IP 自检）
+build-apk.bat 通过 Docker 一键编译签名版安卓安装包
+手机APP使用与组网教程.md  手机伴侣安装、局域网与异地组网（EasyTier / 蒲公英 / Tailscale）教程
 corpus/      语料（空，自行准备）
 local-voices/ 本地音色（空，自行准备）
 ```
