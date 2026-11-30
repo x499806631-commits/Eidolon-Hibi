@@ -19,15 +19,18 @@ import com.getcapacitor.annotation.PermissionCallback
 
 /**
  * Native Capacitor bridge backing `src/lib/nativeCallBridge.ts`:
- * - Runtime RECORD_AUDIO / CAMERA permission prompts (+ optional Android 13+ notification prompt)
+ * - Runtime RECORD_AUDIO / CAMERA / POST_NOTIFICATIONS permission prompts
  * - Foreground microphone service so calls keep running when the screen locks
+ * - Earpiece proximity screen-off lock during pure voice calls (auto-released on video/speaker/headset)
  * - AudioManager routing between earpiece / Bluetooth headset / speakerphone
+ * - Background WorkManager reach-out notifications + tap-to-open character deep linking
  */
 @CapacitorPlugin(
     name = "CallBridge",
     permissions = [
         Permission(alias = "microphone", strings = [Manifest.permission.RECORD_AUDIO]),
         Permission(alias = "camera", strings = [Manifest.permission.CAMERA]),
+        Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS]),
     ],
 )
 class CallBridgePlugin : Plugin() {
@@ -76,15 +79,37 @@ class CallBridgePlugin : Plugin() {
     }
 
     @PluginMethod
+    fun ensureNotificationPermission(call: PluginCall) {
+        if (ReachOutNotifier.hasNotificationPermission(context)) {
+            call.resolve(JSObject().put("granted", true))
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            requestPermissionForAlias("notifications", call, "notificationPermissionCallback")
+        } else {
+            call.resolve(JSObject().put("granted", true))
+        }
+    }
+
+    @PermissionCallback
+    private fun notificationPermissionCallback(call: PluginCall) {
+        val granted = ReachOutNotifier.hasNotificationPermission(context)
+        call.resolve(JSObject().put("granted", granted))
+    }
+
+    @PluginMethod
     fun startCallService(call: PluginCall) {
         val characterName = call.getString("characterName")?.takeIf { it.isNotBlank() } ?: "283 偶像"
         val mode = if (call.getString("mode") == "video") "video" else "voice"
+        val speaker = if (call.hasOption("speakerOn")) call.getBoolean("speakerOn") else null
         val started = CallForegroundService.start(context, characterName, mode)
+        ProximityScreenController.onCallStateChanged(context, active = true, callMode = mode, speaker = speaker)
         call.resolve(JSObject().put("started", started))
     }
 
     @PluginMethod
     fun stopCallService(call: PluginCall) {
+        ProximityScreenController.stopCall(context)
         CallForegroundService.stop(context)
         CallForegroundService.resetAudioRouting(context)
         call.resolve()
@@ -94,13 +119,77 @@ class CallBridgePlugin : Plugin() {
     fun setSpeakerphone(call: PluginCall) {
         val enabled = call.getBoolean("enabled", false) ?: false
         val applied = applySpeakerphoneRouting(enabled)
+        ProximityScreenController.onSpeakerphoneChanged(context, applied)
         val result = JSObject()
             .put("enabled", applied)
             .put("speakerOn", applied)
         call.resolve(result)
     }
 
+    @PluginMethod
+    fun syncReachOutConfig(call: PluginCall) {
+        val serverUrl = call.getString("serverUrl") ?: ""
+        val token = call.getString("token") ?: ""
+        val enabled = call.getBoolean("enabled", true) ?: true
+        val charactersJson = call.getString("charactersJson")
+        val seedNotifiedJson = call.getString("seedNotifiedJson")
+
+        if (serverUrl.isBlank() || token.isBlank()) {
+            ReachOutStore.clearAuth(context)
+        } else {
+            ReachOutStore.saveConfig(
+                context = context,
+                serverUrl = serverUrl,
+                token = token,
+                enabled = enabled,
+                charactersJson = charactersJson,
+                seedNotifiedJson = seedNotifiedJson,
+            )
+        }
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun triggerReachOutCheck(call: PluginCall) {
+        ReachOutStore.enqueueImmediateCheck(context)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun sendTestNotification(call: PluginCall) {
+        val characterId = call.getString("characterId")
+        val characterName = call.getString("characterName")?.takeIf { it.isNotBlank() } ?: "櫻木真乃"
+        val messageText = call.getString("messageText")?.takeIf { it.isNotBlank() }
+            ?: "プロデューサーさん、聞こえますか？（收到这条通知说明锁屏提醒已正常生效）"
+        val avatarUrl = call.getString("avatarUrl")
+
+        Thread {
+            val sent = ReachOutNotifier.show(
+                context = context.applicationContext,
+                characterId = characterId,
+                characterName = characterName,
+                messageText = messageText,
+                avatarUrl = avatarUrl,
+                isTest = true,
+            )
+            call.resolve(JSObject().put("sent", sent))
+        }.start()
+    }
+
+    @PluginMethod
+    fun consumeLaunchCharacter(call: PluginCall) {
+        val targetId = MainActivity.consumePendingCharacterId()
+        val result = JSObject()
+        if (targetId != null) {
+            result.put("characterId", targetId)
+        } else {
+            result.put("characterId", JSObject.NULL)
+        }
+        call.resolve(result)
+    }
+
     override fun handleOnDestroy() {
+        ProximityScreenController.stopCall(context)
         CallForegroundService.stop(context)
         CallForegroundService.resetAudioRouting(context)
         super.handleOnDestroy()
@@ -108,11 +197,7 @@ class CallBridgePlugin : Plugin() {
 
     private fun maybeRequestNotificationPermissionNonBlocking() {
         if (requestedNotificationOnce || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (granted) return
+        if (ReachOutNotifier.hasNotificationPermission(context)) return
         val hostActivity = activity ?: return
         requestedNotificationOnce = true
         try {

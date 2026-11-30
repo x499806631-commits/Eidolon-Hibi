@@ -316,6 +316,7 @@ export function MobileCallOverlay({
       {
         characterName: character.name,
         initialMode: mode,
+        speakerOn,
         textOnly,
         asmr,
       },
@@ -435,8 +436,9 @@ export function MobileCallOverlay({
 
   function handleSwitchMode(nextMode: CallMode) {
     if (nextMode === "video" && !hasStand) return;
+    const nextSpeaker = nextMode === "video" ? true : speakerOn;
     setMode(nextMode);
-    void startNativeCallService(character.name, nextMode);
+    void startNativeCallService(character.name, nextMode, nextSpeaker);
     if (nextMode === "video" && !speakerOn) {
       void setNativeSpeakerphone(true).then(setSpeakerOn);
     }

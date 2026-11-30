@@ -28,6 +28,12 @@ import {
   type LatestConversation,
   type MobilePing,
 } from "@/lib/mobileApi";
+import {
+  consumeNativeLaunchCharacter,
+  syncNativeReachOutConfig,
+  triggerNativeReachOutCheck,
+  type ReachOutCharacterMeta,
+} from "@/lib/nativeCallBridge";
 
 function useResolvedDark(pref: MobilePreferences["theme"]): boolean {
   const [systemDark, setSystemDark] = useState(() =>
@@ -62,6 +68,7 @@ export function App() {
   const [listError, setListError] = useState<string | null>(null);
 
   const [activeCharId, setActiveCharId] = useState<string | null>(null);
+  const [pendingOpenCharId, setPendingOpenCharId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [activeCall, setActiveCall] = useState<ActiveCallSession | null>(null);
@@ -92,6 +99,7 @@ export function App() {
     readAloudPlayer.stop();
     clearAuthMediaCache();
     clearConnection();
+    void syncNativeReachOutConfig({ serverUrl: "", token: "", enabled: false });
     setConn(null);
     setActiveCharId(null);
     setSettingsOpen(false);
@@ -153,15 +161,98 @@ export function App() {
     void syncAll(conn);
   }, [conn, syncAll]);
 
-  // Refresh latest messages when returning to the app foreground
+  // Mirror connection credentials, idol metadata, and seen reach-out baseline to Android native WorkManager
+  useEffect(() => {
+    if (!conn) {
+      void syncNativeReachOutConfig({ serverUrl: "", token: "", enabled: false });
+      return;
+    }
+    const charactersMap: Record<string, ReachOutCharacterMeta> = {};
+    for (const c of characters) {
+      charactersMap[c.id] = {
+        name: c.name,
+        avatarUrl:
+          prefs.avatarSet === "scsp" && c.scsp_avatar_url ? c.scsp_avatar_url : c.avatar_url,
+      };
+    }
+    const seedNotified: Record<string, string> = {};
+    for (const item of latest) {
+      const createdAt = item.last_message?.created_at;
+      if (item.unseen_reach_out && createdAt) {
+        seedNotified[item.character_id] = createdAt;
+      }
+    }
+    void syncNativeReachOutConfig({
+      serverUrl: conn.serverUrl,
+      token: conn.token,
+      enabled: prefs.reachOutNotify,
+      characters: characters.length > 0 ? charactersMap : undefined,
+      seedNotified: Object.keys(seedNotified).length > 0 ? seedNotified : undefined,
+    });
+  }, [characters, conn, latest, prefs.avatarSet, prefs.reachOutNotify]);
+
+  // Refresh latest messages on foreground return, and run lightweight 60s checks while minimized
   useEffect(() => {
     if (!conn) return;
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void refreshLatest();
+    let bgTimer: number | null = null;
+    const clearBgTimer = () => {
+      if (bgTimer !== null) {
+        window.clearInterval(bgTimer);
+        bgTimer = null;
+      }
     };
+    const checkPendingTarget = () => {
+      void consumeNativeLaunchCharacter().then((targetId) => {
+        if (targetId) setPendingOpenCharId(targetId);
+      });
+    };
+    checkPendingTarget();
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        clearBgTimer();
+        void refreshLatest();
+        checkPendingTarget();
+      } else if (prefs.reachOutNotify && bgTimer === null) {
+        bgTimer = window.setInterval(() => {
+          void triggerNativeReachOutCheck();
+        }, 60_000);
+      }
+    };
+    const onNativeOpenCharacter = (event: Event) => {
+      const detail = (event as CustomEvent<{ characterId?: string }>).detail;
+      if (detail?.characterId) {
+        setPendingOpenCharId(detail.characterId);
+      }
+      checkPendingTarget();
+    };
+
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [conn, refreshLatest]);
+    window.addEventListener("sc-line-open-character", onNativeOpenCharacter);
+    return () => {
+      clearBgTimer();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("sc-line-open-character", onNativeOpenCharacter);
+    };
+  }, [conn, prefs.reachOutNotify, refreshLatest]);
+
+  // Deep-link straight into the idol's chat room when launched by tapping a reach-out notification
+  useEffect(() => {
+    if (!pendingOpenCharId || characters.length === 0) return;
+    const match = characters.find((c) => c.id === pendingOpenCharId);
+    setPendingOpenCharId(null);
+    if (!match) return;
+    setSettingsOpen(false);
+    setLightboxUrl(null);
+    if (activeCall && !callCollapsed && callPhase !== "ended") {
+      setCallCollapsed(true);
+    }
+    if (!activeCharId) {
+      window.history.pushState({ view: "chat", id: match.id }, "");
+      historyDepthRef.current += 1;
+    }
+    setActiveCharId(match.id);
+  }, [activeCall, activeCharId, callCollapsed, callPhase, characters, pendingOpenCharId]);
 
   // Keep top-left UI back buttons and Android system gesture/hardware back strictly synchronized
   useEffect(() => {
@@ -208,6 +299,17 @@ export function App() {
     return characters.find((c) => c.stand)?.stand?.outfits_url ?? null;
   }, [characters]);
 
+  const sampleNotifyCharacter = useMemo(() => {
+    const pick = characters.find((c) => c.id === "mano") ?? characters[0] ?? null;
+    if (!pick) return null;
+    return {
+      id: pick.id,
+      name: pick.name,
+      avatarUrl:
+        prefs.avatarSet === "scsp" && pick.scsp_avatar_url ? pick.scsp_avatar_url : pick.avatar_url,
+    };
+  }, [characters, prefs.avatarSet]);
+
   function openCharacter(character: Character) {
     window.history.pushState({ view: "chat", id: character.id }, "");
     historyDepthRef.current += 1;
@@ -248,6 +350,7 @@ export function App() {
     readAloudPlayer.stop();
     clearAuthMediaCache();
     clearConnection();
+    void syncNativeReachOutConfig({ serverUrl: "", token: "", enabled: false });
     setConn(null);
     setActiveCharId(null);
     setSettingsOpen(false);
@@ -351,6 +454,7 @@ export function App() {
             conn={conn}
             prefs={prefs}
             sampleStandUrl={sampleStandUrl}
+            sampleNotifyCharacter={sampleNotifyCharacter}
             onUpdateServerUrl={handleUpdateServerUrl}
             onUpdatePrefs={updatePrefs}
             onUnbind={handleUnbind}

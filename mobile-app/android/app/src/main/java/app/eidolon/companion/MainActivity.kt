@@ -1,5 +1,6 @@
 package app.eidolon.companion
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
@@ -8,12 +9,14 @@ import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.getcapacitor.BridgeActivity
+import org.json.JSONObject
 
 class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Capacitor 7 requires custom plugins to be registered before super.onCreate
         registerPlugin(CallBridgePlugin::class.java)
         super.onCreate(savedInstanceState)
+        captureLaunchCharacter(intent, notifyWeb = false)
         configureWebView()
         configureBackNavigation()
     }
@@ -21,6 +24,23 @@ class MainActivity : BridgeActivity() {
     override fun onStart() {
         super.onStart()
         configureWebView()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureLaunchCharacter(intent, notifyWeb = true)
+    }
+
+    private fun captureLaunchCharacter(intent: Intent?, notifyWeb: Boolean) {
+        val targetId = intent?.getStringExtra(ReachOutNotifier.EXTRA_OPEN_CHARACTER_ID)?.trim()
+        if (targetId.isNullOrBlank()) return
+        pendingOpenCharacterId = targetId
+        intent.removeExtra(ReachOutNotifier.EXTRA_OPEN_CHARACTER_ID)
+        if (notifyWeb) {
+            val payload = JSONObject().put("characterId", targetId).toString()
+            bridge?.triggerWindowJSEvent("sc-line-open-character", payload)
+        }
     }
 
     private fun configureWebView() {
@@ -74,5 +94,16 @@ class MainActivity : BridgeActivity() {
                 }
             },
         )
+    }
+
+    companion object {
+        @Volatile
+        private var pendingOpenCharacterId: String? = null
+
+        fun consumePendingCharacterId(): String? {
+            val current = pendingOpenCharacterId
+            pendingOpenCharacterId = null
+            return current
+        }
     }
 }

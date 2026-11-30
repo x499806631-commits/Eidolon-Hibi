@@ -17,6 +17,7 @@ export type MobilePreferences = {
   theme: ThemePreference;
   avatarSet: AvatarSet;
   webByCharacter: Record<string, boolean>;
+  reachOutNotify: boolean;
 };
 
 export type ParsedPairPayload = {
@@ -31,6 +32,7 @@ const DEFAULT_PREFS: MobilePreferences = {
   theme: "system",
   avatarSet: "default",
   webByCharacter: {},
+  reachOutNotify: true,
 };
 
 export function normalizeServerUrl(raw: string): string {
@@ -151,6 +153,7 @@ export function loadPreferences(): MobilePreferences {
         parsed.webByCharacter && typeof parsed.webByCharacter === "object"
           ? parsed.webByCharacter
           : {},
+      reachOutNotify: typeof parsed.reachOutNotify === "boolean" ? parsed.reachOutNotify : true,
     };
   } catch {
     return DEFAULT_PREFS;

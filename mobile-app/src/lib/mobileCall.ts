@@ -83,6 +83,7 @@ export type CallSetup = {
 export type MobileCallOptions = {
   characterName: string;
   initialMode: CallBridgeMode;
+  speakerOn?: boolean;
   textOnly: boolean;
   asmr: boolean;
 };
@@ -195,7 +196,7 @@ export async function startMobileCall(
 
   let hungUp = false;
   let client: PipecatClient | null = null;
-  await startNativeCallService(options.characterName, options.initialMode);
+  await startNativeCallService(options.characterName, options.initialMode, options.speakerOn);
 
   try {
     const transport = new SmallWebRTCTransport({

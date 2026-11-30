@@ -179,6 +179,10 @@ export function ChatRoomScreen({
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const onActivityRef = useRef(onActivity);
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  onActivityRef.current = onActivity;
+  onUnauthorizedRef.current = onUnauthorized;
 
   const avatar =
     avatarSet === "scsp" && character.scsp_avatar_url
@@ -212,11 +216,11 @@ export function ChatRoomScreen({
         if (!alive) return;
         setAffinity(aff);
         dispatch({ type: "loaded", messages: msgs });
-        if (initialConversationId) onActivity();
+        if (initialConversationId) onActivityRef.current();
       } catch (e) {
         if (!alive) return;
         if (e instanceof ApiError && e.unauthorized) {
-          onUnauthorized();
+          onUnauthorizedRef.current();
           return;
         }
         setError(e instanceof ApiError ? e.message : "加载聊天记录失败，请检查网络连接。");
@@ -228,7 +232,7 @@ export function ChatRoomScreen({
     return () => {
       alive = false;
     };
-  }, [conn, character.id, initialConversationId, onActivity, onUnauthorized]);
+  }, [conn, character.id, initialConversationId]);
 
   // Poll pending photos until settled
   const pendingIds = pendingPhotos(log);

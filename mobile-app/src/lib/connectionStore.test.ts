@@ -1,8 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { isValidServerUrl, normalizeServerUrl, parsePairPayload } from "./connectionStore";
+import {
+  isValidServerUrl,
+  loadPreferences,
+  normalizeServerUrl,
+  parsePairPayload,
+  savePreferences,
+} from "./connectionStore";
 
 describe("connectionStore pairing payload parser", () => {
+  afterEach(() => {
+    delete (globalThis as Record<string, unknown>).localStorage;
+  });
+
   it("parses JSON QR payloads from the PC MobilePairDialog", () => {
     const parsed = parsePairPayload(
       JSON.stringify({ v: 1, server: "http://192.168.0.106:3000/", code: "a7k-9m2" }),
@@ -32,5 +42,18 @@ describe("connectionStore pairing payload parser", () => {
     expect(normalizeServerUrl("https://eidolon.example.com///")).toBe("https://eidolon.example.com");
     expect(isValidServerUrl("100.64.0.2:3000")).toBe(true);
     expect(isValidServerUrl("")).toBe(false);
+  });
+
+  it("defaults reachOutNotify to true and persists updates", () => {
+    const backing = new Map<string, string>();
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: (k: string) => backing.get(k) ?? null,
+      setItem: (k: string, v: string) => backing.set(k, v),
+      removeItem: (k: string) => backing.delete(k),
+    };
+
+    expect(loadPreferences().reachOutNotify).toBe(true);
+    savePreferences({ ...loadPreferences(), reachOutNotify: false });
+    expect(loadPreferences().reachOutNotify).toBe(false);
   });
 });

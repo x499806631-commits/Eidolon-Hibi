@@ -1,4 +1,4 @@
-import { Activity, CheckCircle2, ChevronLeft, Loader2, LogOut, XCircle } from "lucide-react";
+import { Activity, Bell, CheckCircle2, ChevronLeft, Loader2, LogOut, XCircle } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -10,11 +10,23 @@ import {
   type ThemePreference,
 } from "@/lib/connectionStore";
 import { ApiError, checkStandReachable, mobilePing, type MobilePing } from "@/lib/mobileApi";
+import {
+  ensureNotificationPermission,
+  isNativeCallBridgeAvailable,
+  sendNativeTestNotification,
+} from "@/lib/nativeCallBridge";
+
+type SampleNotifyCharacter = {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+};
 
 type Props = {
   conn: ConnectionConfig;
   prefs: MobilePreferences;
   sampleStandUrl: string | null;
+  sampleNotifyCharacter: SampleNotifyCharacter | null;
   onUpdateServerUrl: (nextUrl: string) => void;
   onUpdatePrefs: (next: MobilePreferences) => void;
   onUnbind: () => Promise<void>;
@@ -32,6 +44,7 @@ export function ConnectionSettingsSheet({
   conn,
   prefs,
   sampleStandUrl,
+  sampleNotifyCharacter,
   onUpdateServerUrl,
   onUpdatePrefs,
   onUnbind,
@@ -41,6 +54,8 @@ export function ConnectionSettingsSheet({
   const [urlSavedNotice, setUrlSavedNotice] = useState<string | null>(null);
   const [diagRunning, setDiagRunning] = useState(false);
   const [diag, setDiag] = useState<DiagResult | null>(null);
+  const [notifyStatus, setNotifyStatus] = useState<string | null>(null);
+  const [sendingTestNotify, setSendingTestNotify] = useState(false);
   const [unbinding, setUnbinding] = useState(false);
 
   async function runDiagnostics(targetUrl = conn.serverUrl) {
@@ -81,6 +96,47 @@ export function ConnectionSettingsSheet({
     onUpdateServerUrl(clean);
     setUrlSavedNotice("已更新电脑地址");
     void runDiagnostics(clean);
+  }
+
+  async function handleToggleReachOutNotify() {
+    const nextEnabled = !prefs.reachOutNotify;
+    setNotifyStatus(null);
+    if (nextEnabled) {
+      const granted = await ensureNotificationPermission();
+      if (!granted) {
+        setNotifyStatus("未开启系统通知权限，请在手机系统设置中允许 SC Line 发送通知。");
+      }
+    }
+    onUpdatePrefs({ ...prefs, reachOutNotify: nextEnabled });
+  }
+
+  async function handleSendTestNotification() {
+    setSendingTestNotify(true);
+    setNotifyStatus(null);
+    try {
+      if (!isNativeCallBridgeAvailable()) {
+        setNotifyStatus("当前在普通浏览器中运行，安装到安卓手机后即可体验锁屏通知。");
+        return;
+      }
+      const granted = await ensureNotificationPermission();
+      if (!granted) {
+        setNotifyStatus("未开启系统通知权限，请在手机系统设置中允许 SC Line 发送通知。");
+        return;
+      }
+      const sent = await sendNativeTestNotification({
+        characterId: sampleNotifyCharacter?.id,
+        characterName: sampleNotifyCharacter?.name ?? "櫻木真乃",
+        messageText: "プロデューサーさん、聞こえますか？（收到这条通知说明锁屏提醒已正常生效）",
+        avatarUrl: sampleNotifyCharacter?.avatarUrl ?? null,
+      });
+      setNotifyStatus(
+        sent
+          ? "已发送测试通知，请下拉手机通知栏或锁屏查看（点通知可直接进聊天室）。"
+          : "通知未能弹出，请检查手机系统设置是否拦截了 SC Line 通知。",
+      );
+    } finally {
+      setSendingTestNotify(false);
+    }
   }
 
   async function handleUnbind() {
@@ -249,6 +305,55 @@ export function ConnectionSettingsSheet({
               ))}
             </div>
           </div>
+        </section>
+
+        <section className="space-y-3 rounded-2xl border border-border bg-card p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <Bell className="size-4 text-primary" />
+                <span className="text-sm font-medium">锁屏与后台主动搭话通知</span>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                退到后台或锁屏后，小偶像按作息主动找你搭话或发来外景照片时弹出系统提醒；点击通知直接进入她的聊天室。
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.reachOutNotify}
+              aria-label="开关锁屏与后台主动搭话通知"
+              onClick={() => void handleToggleReachOutNotify()}
+              className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                prefs.reachOutNotify ? "bg-producer-ink" : "bg-muted"
+              }`}
+            >
+              <span
+                className={`inline-block size-5 transform rounded-full bg-white shadow-xs transition-transform ${
+                  prefs.reachOutNotify ? "translate-x-5" : "translate-x-0.5"
+                }`}
+              />
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <span className="text-[11px] text-muted-foreground">
+              建议在国产手机电池设置里设为「无限制」
+            </span>
+            <button
+              type="button"
+              disabled={sendingTestNotify}
+              onClick={() => void handleSendTestNotification()}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-muted px-3 text-xs font-medium text-foreground active:opacity-70 disabled:opacity-50"
+            >
+              {sendingTestNotify && <Loader2 className="size-3 animate-spin" />}
+              发送测试通知
+            </button>
+          </div>
+          {notifyStatus && (
+            <p className="rounded-xl bg-muted/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+              {notifyStatus}
+            </p>
+          )}
         </section>
 
         <section className="rounded-2xl border border-border bg-card p-4">

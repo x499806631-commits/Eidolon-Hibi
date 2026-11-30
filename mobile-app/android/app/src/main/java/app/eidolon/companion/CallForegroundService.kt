@@ -64,6 +64,7 @@ class CallForegroundService : Service() {
 
     override fun onDestroy() {
         releaseLocks()
+        ProximityScreenController.stopCall(this)
         resetAudioRouting(this)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         super.onDestroy()
